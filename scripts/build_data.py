@@ -689,6 +689,9 @@ def _espn_rec(it, team_name=None):
     rec = {"date": (det.get("returnDate") or "")[:10] or None, "status": st, "type": det.get("type") or (typ.get("description") if isinstance(typ, dict) else None), "com": com, "team": team_name}
     m = _re.search(r"(?:until|before|by|in|for|around|return(?:ing)?(?: in| for)?)\s+Week\s+(\d{1,2})", com, _re.I)
     if m: rec["cweek"] = int(m.group(1))
+    # the injured body part as ESPN has it now ("Nacua (knee/toe) ..."); the weekly report can be weeks out of date
+    part = det.get("type") or (lambda mm: mm.group(1) if mm else None)(_re.search(r"\b[A-Z][\w.'-]+ \(([A-Za-z /-]{3,30})\)", com))
+    if part and part.lower() not in ("undisclosed", "other", "not injury related"): rec["part"] = part[:1].upper() + part[1:]
     # season-ending only when it's definite ("could miss the rest of the season" is not), and not negated right before
     # the phrase ("won't miss the rest of the season", "avoided a season-ending injury")
     for sent in _re.split(r"(?<=[.!?])\s+", com):
@@ -791,7 +794,8 @@ def injury_status(gid, name, team, on_ir, default_type, e=None):
     out = {"type": t or "Undisclosed"}
     if on_ir: out["ir"] = True; out["irw"] = placed
     e = e or ESPN_RET.get(_norm(name))
-    if e and e.get("type") and out["type"] == "Undisclosed": out["type"] = e["type"]
+    if e and e.get("part"): out["type"] = e["part"]
+    elif e and e.get("type") and out["type"] == "Undisclosed": out["type"] = e["type"]
     wk_ = None
     if e and e.get("date"): wk_ = weeks_out_for_date(team, e["date"])
     # a return date inside this season beats a note that sounds season-ending ("won't miss the rest of the season")
@@ -901,6 +905,7 @@ for p in players:
         o["inj"] = INJ[gid]
         e = espn_for(r)
         _EUSED[id(o)] = e
+        if e and e.get("part"): o["inj"] = {**o["inj"], "type": e["part"]}
         if e and e.get("date"):
             wk_ = weeks_out_for_date(fix_team(r.team), e["date"])
             if wk_ >= 99: o["inj"].update({"wk": 99, "se": True})
