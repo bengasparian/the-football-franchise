@@ -95,7 +95,7 @@ export async function render() {
   if (APP.route === 'online' || APP.route === 'join') { if (!h) app.classList.add('nolg'); return renderOnline(); }
   app.classList.remove('nolg');
   if (h.fired) return renderFired(h);
-  const page = ROUTES[APP.route || 'home'] || ROUTES.home;
+  const page = APP.route === 'menu' ? (() => renderMenu(params[0], h)) : (ROUTES[APP.route || 'home'] || ROUTES.home);
   const main = $('#main');
   const token = (APP.renderToken = (APP.renderToken || 0) + 1);
   const keep = main.dataset.keep === APP.route;
@@ -172,30 +172,78 @@ function drawTop() {
     <div class="simbar">${simButtons(h)}</div>`;
   drawNav();
 }
+// Sections → tabs. A tab can hold a few related screens (e.g. Trades = Trade Center, Trade Finder, Offers); they get a
+// small switcher at the top. Clicking a section opens its Madden-style menu of big tiles.
+// [route, label, description, icon, [routes in this tab]]
 const SECTIONS = [
   { id: 'home', label: 'Hub', pages: [['home', 'Franchise Hub']] },
-  { id: 'team', label: 'My Team', pages: [['roster', 'Roster'], ['depth', 'Depth Chart'], ['lineup', 'Adjust Lineup'], ['prep', 'Week Prep'], ['stories', 'Storylines'], ['schedule', 'Schedule'], ['cap', 'Salary Cap & Contracts'], ['staff', 'Coaching Staff'], ['owner', 'Owner & Finances']] },
-  { id: 'moves', label: 'Transactions', short: 'Moves', pages: [['trade', 'Trade Center'], ['finder', 'Trade Finder'], ['offers', 'Trade Offers'], ['fa', 'Free Agency'], ['draft', 'Draft & Scouting'], ['fantasy', 'Fantasy Draft']] },
-  { id: 'league', label: 'League', pages: [['standings', 'Standings & Playoffs'], ['recap', 'Weekly Recap'], ['awards', 'Awards Race'], ['stats', 'Stats & Leaders'], ['teams', 'Teams'], ['news', 'News'], ['rules', 'League Meeting'], ['history', 'NFL History']] },
-  { id: 'office', label: 'Office', pages: [['franchise', 'Relocate & Rebrand'], ['settings', 'Settings & Sliders'], ['online', 'Play Online'], ['start', 'Saves / New League'], ['tutorial', 'Tutorial']] },
+  { id: 'team', label: 'My Team', pages: [
+    ['roster', 'Roster', 'Your players, injuries and roster moves', '🏈'],
+    ['depth', 'Depth Chart', 'Order your depth chart and set who lines up where on the field', '📋', ['depth', 'lineup']],
+    ['prep', 'Week Prep', 'Weekly practice plan: a small boost for the next game', '🏋️'],
+    ['schedule', 'Schedule', 'Your games, results and box scores', '📅'],
+    ['stories', 'Storylines', 'The stories following your team this season', '📖']] },
+  { id: 'moves', label: 'Front Office', short: 'Office', pages: [
+    ['resign', 'Re-sign Players', 'Contract-year and extension-eligible players, ready to negotiate', '✒️'],
+    ['fa', 'Free Agency', 'Sign players without a team', '✍️'],
+    ['trade', 'Trades', 'Build trades, find deals and answer offers', '🔁', ['trade', 'finder', 'offers']],
+    ['draft', 'Draft & Scouting', 'Scout prospects and run the draft', '🎯', ['draft', 'fantasy']],
+    ['cap', 'Salary Cap', 'Cap space, contracts, restructures and dead money', '💰'],
+    ['staff', 'Staff & Finances', 'Coaches, owner goals, prices and profit', '👔', ['staff', 'owner']]] },
+  { id: 'league', label: 'League', pages: [
+    ['standings', 'Standings', 'Divisions, playoff picture and power rankings', '🏆'],
+    ['recap', 'Weekly Recap', 'Every game of the week with box scores', '📰'],
+    ['stats', 'Stats & Awards', 'League leaders, team stats and the awards race', '📊', ['stats', 'awards']],
+    ['teams', 'Teams', 'Every team, roster and rating', '🛡️'],
+    ['news', 'News', 'Headlines from around the league', '🗞️'],
+    ['history', 'History & Rules', 'Past champions, records and the league meeting', '📜', ['history', 'rules']]] },
+  { id: 'office', label: 'More', pages: [
+    ['settings', 'Settings & Sliders', 'Difficulty, sim sliders and automation', '⚙️'],
+    ['online', 'Play Online', 'Invite friends to run teams in this league', '🌐'],
+    ['franchise', 'Relocate & Rebrand', 'Move your team or change its look', '🏟️'],
+    ['start', 'Saves / New League', 'Load another save or start a new league', '💾'],
+    ['tutorial', 'Tutorial', 'A quick tour of the game', '🎓']] },
 ];
-function sectionOf(route) { for (const s of SECTIONS) if (s.pages.some(([r]) => r === route)) return s.id; if (['player', 'team', 'game'].includes(route)) return route === 'team' ? 'league' : 'team'; return 'home'; }
+// names of the screens inside a tab (for the switcher)
+const SUBNAMES = { depth: 'Depth Chart', lineup: 'On the Field', trade: 'Trade Center', finder: 'Trade Finder', offers: 'Trade Offers', draft: 'Draft & Scouting', fantasy: 'Fantasy Draft',
+  staff: 'Coaching Staff', owner: 'Owner & Finances', stats: 'Stats & Leaders', awards: 'Awards Race', history: 'NFL History', rules: 'League Meeting' };
+const tabRoutes = (pg) => pg[4] || [pg[0]];
+function tabOf(route) { for (const s of SECTIONS) for (const pg of s.pages) if (tabRoutes(pg).includes(route)) return { s, pg }; return null; }
+function sectionOf(route) {
+  if (route === 'menu') return APP.params?.[0] || 'home';
+  const t = tabOf(route); if (t) return t.s.id;
+  if (['player', 'team', 'game'].includes(route)) return route === 'team' ? 'league' : 'team';
+  return 'home';
+}
+// live notes on tabs and menu tiles
+function tabNote(r, h) {
+  if (r === 'trade' && h.openOffers) return { b: `<span class="badge red">${h.openOffers}</span>`, t: `${h.openOffers} trade offer${h.openOffers > 1 ? 's' : ''} waiting` };
+  if (r === 'resign' && h.ready) return { b: `<span class="badge ${h.phase === 'RESIGN' || h.readyHot ? 'yel' : 'blu'}">${h.ready}</span>`, t: `${h.ready} ready to negotiate` };
+  if (r === 'fa' && h.phase === 'FREE_AGENCY') return { b: '<span class="badge grn">LIVE</span>', t: 'Free agency is live' };
+  if (r === 'draft' && (h.phase === 'DRAFT' || h.phase === 'FANTASY_DRAFT')) return { b: '<span class="badge grn">LIVE</span>', t: 'The draft is live' };
+  if (r === 'history' && h.phase === 'LEAGUE_MEETING') return { b: '<span class="badge grn">VOTE</span>', t: 'League meeting: vote on rule changes' };
+  return null;
+}
 function drawNav() {
   const h = APP.header;
   const nav = $('#nav');
   if (!h) { nav.innerHTML = ''; return; }
-  const cur = sectionOf(APP.route || 'home');
-  const badge = (r) => {
-    if (r === 'offers' && h.openOffers) return ` <span class="badge red">${h.openOffers}</span>`;
-    if (r === 'home' && h.openEvents) return ` <span class="badge yel">${h.openEvents}</span>`;
-    if (r === 'fa' && h.phase === 'FREE_AGENCY') return ' <span class="badge grn">LIVE</span>';
-    if (r === 'draft' && h.phase === 'DRAFT') return ' <span class="badge grn">LIVE</span>';
-    if (r === 'rules' && h.phase === 'LEAGUE_MEETING') return ' <span class="badge grn">VOTE</span>';
-    return '';
-  };
-  const sec = SECTIONS.find((x) => x.id === cur);
-  nav.innerHTML = `<div class="sections">${SECTIONS.map((x) => `<a class="sec ${x.id === cur ? 'on' : ''}" data-sec="${x.id}" href="#/${x.pages[0][0]}">${x.short ? `<span class="full">${x.label}</span><span class="short">${x.short}</span>` : x.label}${x.id === 'home' && (h.openEvents + h.openOffers) ? ` <span class="badge yel">${h.openEvents + h.openOffers}</span>` : ''}</a>`).join('')}</div>
-    ${sec.pages.length > 1 ? `<div class="subnav">${sec.pages.filter(([r]) => r !== 'fantasy' || h.phase === 'FANTASY_DRAFT').map(([r, l]) => `<a class="${APP.route === r ? 'on' : ''}" href="#/${r}">${l}${badge(r)}</a>`).join('')}</div>` : ''}`;
+  const route = APP.route || 'home';
+  const cur = sectionOf(route);
+  const sec = SECTIONS.find((x) => x.id === cur) || SECTIONS[0];
+  const tab = tabOf(route);
+  const inTab = tab ? tabRoutes(tab.pg).filter((r) => r !== 'fantasy' || h.phase === 'FANTASY_DRAFT') : [];
+  const secBadge = (x) => x.id === 'home' ? (h.openEvents ? ` <span class="badge yel">${h.openEvents}</span>` : '')
+    : x.id === 'moves' && (h.openOffers || (h.phase === 'RESIGN' && h.ready)) ? ` <span class="badge yel">${h.openOffers + (h.phase === 'RESIGN' ? h.ready : 0)}</span>` : '';
+  nav.innerHTML = `<div class="sections">${SECTIONS.map((x) => `<a class="sec ${x.id === cur ? 'on' : ''}" data-sec="${x.id}" href="#/${x.id === 'home' ? 'home' : 'menu/' + x.id}">${x.short ? `<span class="full">${x.label}</span><span class="short">${x.short}</span>` : x.label}${secBadge(x)}</a>`).join('')}</div>
+    ${sec.pages.length > 1 ? `<div class="subnav">${sec.id !== 'home' ? `<a class="menu-a ${route === 'menu' ? 'on' : ''}" href="#/menu/${sec.id}" title="${esc(sec.label)} menu">☰</a>` : ''}${sec.pages.map((pg) => `<a class="${tabRoutes(pg).includes(route) ? 'on' : ''}" href="#/${pg[0]}">${pg[1]}${tabNote(pg[0], h)?.b ? ' ' + tabNote(pg[0], h).b : ''}</a>`).join('')}</div>` : ''}
+    ${inTab.length > 1 ? `<div class="segnav">${inTab.map((r) => `<a class="${r === route ? 'on' : ''}" href="#/${r}">${SUBNAMES[r] || r}${r === 'offers' && h.openOffers ? ` <span class="badge red">${h.openOffers}</span>` : ''}</a>`).join('')}</div>` : ''}`;
+}
+// Madden-style section menu: big tiles for every screen in the section
+function renderMenu(id, h) {
+  const sec = SECTIONS.find((x) => x.id === id) || SECTIONS[1];
+  return `<div class="page-h"><h1>${esc(sec.label)}</h1></div>
+  <div class="menu-grid">${sec.pages.map((pg, i) => { const n = tabNote(pg[0], h); return `<a class="mtile ${i === 0 ? 'first' : ''} ${n ? 'hot' : ''}" href="#/${pg[0]}"><span class="mi">${pg[3] || ''}</span><span class="mt">${esc(pg[1])}</span><span class="md">${esc(pg[2] || '')}</span>${n ? `<span class="mn">${n.t}</span>` : ''}</a>`; }).join('')}</div>`;
 }
 function drawSide() { drawNav(); const on = $('#nav .subnav a.on'); if (on && on.parentElement.scrollWidth > on.parentElement.clientWidth) on.parentElement.scrollLeft = on.offsetLeft - 40; }
 

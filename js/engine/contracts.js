@@ -524,6 +524,7 @@ export function signContract(pid, tid, offer, { start = null, type = 'sign' } = 
   const c = built.c; offer = built.offer;
   delete c.sb; delete c.converted;
   const wasTeam = p.tid;
+  if (wasTeam === tid && type !== 'extend' && p.contract) c.resignedFrom = p.contract.apy;
   if (p.tid !== tid) { removeFromDepth(p); p.yrsWithTeam = 0; }
   p.tid = tid; p.status = p.status === 'IR' ? 'IR' : 'ACT'; p.contract = c; p.holdout = false; p.waiver = null;
   p.neg = {};

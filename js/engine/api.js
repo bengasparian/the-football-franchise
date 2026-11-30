@@ -115,7 +115,7 @@ export function header(_, ctx) {
     userTids: m.userTids, tid, team: teamLite(t), rec: rec ? `${rec.w}-${rec.l}${rec.t ? '-' + rec.t : ''}` : '', capSpace: cap.space,
     deadline: Lg.rules.tradeDeadlineWeek, faDay: Lg.fa?.day, draftOnClock: m.phase === 'DRAFT' ? !!userOnClock() : false,
     fantasyOnClock: m.phase === 'FANTASY_DRAFT' ? fantasyOnClock() : null,
-    openEvents: Lg.events.filter((e) => e.open && e.tid === tid).length, openOffers: Lg.offers.filter((o) => o.status === 'open' && o.toTid === tid).length,
+    openEvents: Lg.events.filter((e) => e.open && e.tid === tid).length, openOffers: Lg.offers.filter((o) => o.status === 'open' && o.toTid === tid).length, ...(tid != null && Lg.teams[tid] ? readyToNegotiate(tid) : {}),
     fired: (m.firedNotices || []).filter((f) => f.tid === tid && !f.seen).length > 0, online: !!m.online, sbNum: superBowlNumeral(m.season),
     blocker: userBlocker(tid),
     bye: m.phase === 'REGULAR_SEASON' && !Lg.games.some((g) => g.s === m.season && g.type === 'REG' && g.w === m.week && (g.h === tid || g.a === tid)),
@@ -148,6 +148,7 @@ export function dashboard({ tid }, ctx) {
     counts: rosterCounts(tid), phase: m.phase, week: m.week, season: m.season,
     staff: ['hc', 'oc', 'dc'].map((r) => { const c = Lg.coaches[t.staff[r]]; return c ? { role: c.role, name: c.name, ovr: coachOvr(c) } : { role: r.toUpperCase(), name: 'Vacant', ovr: null }; }),
     goalResults: t.goalResults,
+    ...readyToNegotiate(tid),
     expiring: m.phase === 'RESIGN' ? ps.filter((p) => p.contract && !p.contract.ps && p.contract.exp === m.season).sort((a, b) => b.r.ovr - a.r.ovr).map((p) => pRow(p, { ask: playerAsk(p, tid).apy, mv: marketValue(p) })) : [],
     tagUsed: t.tagUsed === m.season + 1,
     bye: m.phase === 'REGULAR_SEASON' && !Lg.games.some((g) => g.s === m.season && g.type === 'REG' && g.w === m.week && (g.h === tid || g.a === tid)) ? m.week : null,
@@ -186,14 +187,14 @@ function todoList(tid, ctx) {
       if (injStarters.length) add(`Replace injured starters: ${injStarters.slice(0, 3).map((p) => p.ln).join(', ')}`, '#/lineup', true);
       if (cnt.ACT < Lg.rules.activeMax) add(`Fill open roster spots (${cnt.ACT}/${Lg.rules.activeMax})`, '#/fa');
       if (m.week <= Lg.rules.tradeDeadlineWeek) add(`Trade deadline after Week ${Lg.rules.tradeDeadlineWeek}${m.week >= Lg.rules.tradeDeadlineWeek - 1 ? ': last chance!' : ''}`, '#/trade', m.week >= Lg.rules.tradeDeadlineWeek - 1);
-      { const ext = ps.filter((p) => p.contract && !p.contract.ps && p.contract.exp === m.season && p.r.ovr >= 75).length; if (ext) add(`${ext} key player${ext > 1 ? 's' : ''} in a contract year. Extend now or wait.`, '#/cap'); }
+      { const ext = ps.filter((p) => p.contract && !p.contract.ps && p.contract.exp === m.season && p.r.ovr >= 75).length; if (ext) add(`${ext} key player${ext > 1 ? 's' : ''} in a contract year: ready to negotiate`, '#/resign'); }
       add('Scout next year\'s draft class', '#/draft');
       break;
     case 'PLAYOFFS': add('Set your lineup for the playoffs', '#/depth'); break;
     case 'SEASON_END': add('Review the season and awards', '#/awards'); add('Check next year\'s cap', '#/cap'); break;
     case 'RESIGN': {
       const exp = ps.filter((p) => p.contract && !p.contract.ps && p.contract.exp === m.season).length;
-      add(`Re-sign, tag or let go ${exp} expiring player${exp === 1 ? '' : 's'}`, '#/home', exp > 0);
+      add(`Re-sign, tag or let go ${exp} expiring player${exp === 1 ? '' : 's'}`, '#/resign', exp > 0);
       add('Consider your franchise tag', '#/cap');
       break; }
     case 'FREE_AGENCY': add(`Free agency day ${Lg.fa?.day}/${Lg.fa?.maxDay}: make offers`, '#/fa', true); break;
@@ -621,6 +622,75 @@ export function negOptions({ pid, mode }, ctx) {
   return { ...o, reasons: o.reasons.map(([l, d]) => ({ l, d })) };
 }
 const negOpts = (p, mode) => ({ type: mode === 'extend' ? 'extend' : 'sign', start: mode === 'extend' ? null : (p.tid >= 0 && L().meta.phase === 'RESIGN' ? L().meta.season + 1 : null) });
+// ---------- Re-sign Players: everyone you can talk contract with right now (Madden's re-sign screen)
+// Contract year = his deal ends after this season (re-sign/extend any time during the year). Extension eligible = 2-3
+// years left (veterans any time; rookie deals after his third season). In the re-signing period, expiring deals.
+function interestOf(p, tid, ask) {
+  if (ask.refuses) return { v: 0, l: 'Won\'t negotiate', c: 'bad', why: 'He won\'t talk with your organization.' };
+  const st = p.neg?.[tid];
+  const live = st && st.phase === L().meta.phase && st.s === L().meta.season;
+  if (live && st.mood <= 0) return { v: 5, l: 'Done talking', c: 'bad', why: 'Talks broke down. Try again in a later phase.' };
+  const pers = p.pers || {};
+  let v = 60 + (pers.loyal - 0.5) * 40 + ((p.morale ?? 55) - 55) * 0.6 - (pers.greed - 0.5) * 20;
+  if (p.grudge?.[tid]) v -= 30;
+  if (p.holdout) v -= 20;
+  if (p.tradeReq) v -= 35;
+  if (live) v -= (1 - st.mood) * 30;
+  v = clamp(Math.round(v), 5, 100);
+  const l = v >= 80 ? 'Very high' : v >= 62 ? 'High' : v >= 45 ? 'Medium' : v >= 28 ? 'Low' : 'Very low';
+  const why = [pers.loyal > 0.65 ? 'loyal to the team' : pers.loyal < 0.35 ? 'open to leaving' : '', (p.morale ?? 55) >= 70 ? 'happy here' : (p.morale ?? 55) < 40 ? 'unhappy here' : '', pers.greed > 0.7 ? 'chasing money' : '', p.grudge?.[tid] ? 'bad blood' : '', p.holdout ? 'holding out' : '', p.tradeReq ? 'asked for a trade' : ''].filter(Boolean).join(', ');
+  return { v, l, c: v >= 62 ? 'good' : v >= 45 ? '' : v >= 28 ? 'warn' : 'bad', why: why ? why[0].toUpperCase() + why.slice(1) + '.' : '' };
+}
+// how many of your players you can negotiate with right now (hub tile)
+function readyToNegotiate(tid) {
+  const Lg = L(), m = Lg.meta, cs = capSeason();
+  let ready = 0, hot = 0;
+  for (const p of Object.values(Lg.players)) {
+    const c = p.contract;
+    if (p.tid !== tid || !c || c.ps) continue;
+    const exp = m.phase === 'RESIGN' && c.exp === m.season;
+    const left = c.exp - cs + 1;
+    const ext = !exp && left <= 3 && !c.tag && !(c.rookie && (p.exp ?? 0) < 3) && c.signed !== m.season;
+    if (exp || ext) { ready++; if ((exp || left === 1) && p.r.ovr >= 75) hot++; }
+  }
+  return { ready, readyHot: hot };
+}
+export function resignBoard({ tid } = {}, ctx) {
+  const Lg = L();
+  tid = tid ?? ctx.tid;
+  requireOwn(ctx, tid);
+  const m = Lg.meta, cs = capSeason();
+  const resignPhase = m.phase === 'RESIGN';
+  const players = [];
+  for (const p of Object.values(Lg.players)) {
+    if (p.tid !== tid || !p.contract || p.contract.ps || p.status === 'RET') continue;
+    const c = p.contract;
+    let group = null, mode = null;
+    if (resignPhase && c.exp === m.season) { group = 'expiring'; mode = 'resign'; }
+    else {
+      const left = c.exp - cs + 1;
+      const ok = left <= 3 && !c.tag && !(c.rookie && (p.exp ?? 0) < 3) && c.signed !== m.season;
+      if (!ok) { if (c.signed === m.season && (c.extendedFrom || c.resignedFrom)) players.push({ ...pRow(p), group: 'done', mode: null, yrsLeft: left, signedNow: true }); continue; }
+      group = left === 1 ? 'final' : 'extend'; mode = 'extend';
+    }
+    let ask = null;
+    try { ask = playerAsk(p, tid, {}); } catch { ask = null; }
+    const st = p.neg?.[tid];
+    const live = st && st.phase === m.phase && st.s === m.season;
+    const keyR = Object.entries(OVR_W[p.pos] || {}).sort((a, b) => b[1] - a[1]).slice(0, 4).map(([k]) => ({ k, n: ATTR_NAMES[k], v: p.r.a[k] }));
+    players.push({ ...pRow(p), group, mode, yrsLeft: c.exp - cs + 1, curHit: capHit(p, cs), years: (c.years || []).filter((y) => y.s >= cs).map((y) => ({ s: y.s, hit: y.base + y.bonus })),
+      ask: ask ? { apy: live ? st.cur : ask.apy, years: live ? st.years : ask.years, gtdPct: live ? st.gtdPct : ask.gtdPct, mv: ask.mv, reasons: ask.reasons.slice(0, 3).map(([l, d]) => ({ l, d })) } : null,
+      interest: ask ? interestOf(p, tid, ask) : null, talks: live ? { tries: st.tries, patience: st.patience } : null,
+      expYrs: p.exp ?? 0, keyR, potEst: Math.round(p.r.potEst ?? p.r.pot), voidMoney: c.vd || 0 });
+  }
+  const order = { expiring: 0, final: 1, extend: 2, done: 3 };
+  players.sort((a, b) => order[a.group] - order[b.group] || b.ovr - a.ovr);
+  const cap = teamCap(tid, cs), next = teamCap(tid, cs + 1);
+  const counts = { expiring: 0, final: 0, extend: 0, done: 0 };
+  for (const p of players) counts[p.group]++;
+  return { phase: m.phase, season: m.season, capSeason: cs, resignPhase, cap: { space: cap.space, next: next.space, nextSeason: cs + 1 }, counts, players,
+    tagAvail: resignPhase && Lg.rules.franchiseTag && Lg.teams[tid].tagUsed !== m.season + 1 };
+}
 // Live cap impact of an offer while negotiating (nothing is signed)
 export function negPreview({ pid, offer, mode }, ctx) {
   const Lg = L();
@@ -1048,7 +1118,7 @@ export function prepInfo({ tid } = {}, ctx = {}) {
   const t = T(tid);
   const g = prepActive() ? nextPrepGame(tid) : null;
   const hist = (t.prepHist || []).slice(0, 6).map((h) => ({ ...h, label: PREP_FOCUS[h.focus]?.label, oppAbbr: T(h.opp)?.abbr }));
-  if (!g) return { active: prepActive(), game: null, team: teamLite(t), hist, mine: own(ctx, tid), reason: prepActive() ? (Lg.meta.phase === 'PLAYOFFS' ? 'Your season is over.' : 'No game this week (bye).') : 'Weekly prep starts in the regular season.' };
+  if (!g) return { active: prepActive(), game: null, team: teamLite(t), hist, mine: own(ctx, tid), reason: prepActive() ? (Lg.meta.phase === 'PLAYOFFS' ? 'Your season is over.' : Lg.games.some((x) => x.s === Lg.meta.season && x.type === 'REG' && x.w === Lg.meta.week && (x.h === tid || x.a === tid)) ? `Your Week ${Lg.meta.week} game has already been played. Advance the week to plan for the next one.` : 'No game this week (bye).') : 'Weekly prep starts in the regular season.' };
   const opp = g.h === tid ? g.a : g.h;
   const pr = prepFor(tid, opp);
   const o = prepOptions(tid, opp);

@@ -24,7 +24,7 @@ PAGES2.trade = async ([tidS]) => {
   const sel = (A, side) => [...A.players.filter((p) => TR[side].players.includes(p.pid)).map((p) => `${esc(p.name)} (${p.pos} ${p.ovr})`), ...A.picks.filter((k) => TR[side].picks.includes(k.id)).map((k) => esc(k.label))];
   const ev = TR.ev;
   const pctm = ev ? Math.min(100, ev.meter) : 0;
-  return `<div class="page-h"><h1>Trade Center</h1><span class="sub">${APP.header.phase === 'REGULAR_SEASON' ? `Trade deadline: after Week ${APP.header.deadline}` : ''}</span><div class="right"><a class="btn" href="#/finder">Trade Finder</a><a class="btn" href="#/offers">Offers</a></div></div>
+  return `<div class="page-h"><h1>Trade Center</h1><span class="sub">${APP.header.phase === 'REGULAR_SEASON' ? `Trade deadline: after Week ${APP.header.deadline}` : ''}</span><div class="right"></div></div>
   <div class="trade-cols">
     <div class="card"><h2>${logo(mine.team.logo, 'sm')} You give</h2><div class="small muted" style="margin-bottom:6px">Cap space ${money(mine.team.cap.space)}</div>${assetList(mine, 'give')}</div>
     <div class="card" style="position:sticky;top:0"><h2>Deal</h2><div class="small muted">You send</div><div class="small b" style="min-height:24px">${sel(mine, 'give').join('<br>') || '—'}</div><div class="small muted" style="margin-top:8px">You receive</div><div class="small b" style="min-height:24px">${sel(theirs, 'get').join('<br>') || '—'}</div>

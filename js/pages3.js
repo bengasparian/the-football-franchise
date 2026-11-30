@@ -53,7 +53,7 @@ PAGES3.home = async () => {
     return big(`${d.season} · ${esc(APP.header.phaseLabel).toUpperCase()}`, 'Click Advance in the top bar to move on.', `<div class="match">${logo(t.logo, 'xl')}</div>`, null, '');
   })();
   const todo = d.todo.map((x) => `<a class="todo ${x.urgent ? 'urgent' : ''}" href="${x.href}"><span class="chk">${x.urgent ? '!' : '○'}</span><span>${esc(x.txt)}</span><span class="go">›</span></a>`).join('') || '<div class="muted small">Nothing pressing. Advance when ready.</div>';
-  const T = (href, ic, label, sub, tip) => `<a class="tile" href="${href}" title="${esc(tip || label)}"><span class="ti">${ic}</span><span class="tt">${label}</span><span class="ts">${sub}</span></a>`;
+  const T = (href, ic, label, sub, tip, cls = '') => `<a class="tile ${cls}" href="${href}" title="${esc(tip || label)}"><span class="ti">${ic}</span><span class="tt">${label}</span><span class="ts">${sub}</span></a>`;
   const recapMini = rc.games?.length ? `<div class="card"><div class="card-h"><h2>${esc(rc.label)} recap</h2><a class="small" href="#/recap" title="Every game with box scores">All games ›</a></div>
     <div class="recap-mini">${rc.games.slice(0, 8).map((g) => { const hw = g.hs > g.as; return `<div class="rg ${g.upset ? 'upset' : ''} ${g.mine ? 'mine' : ''}" data-act="openGame" data-gid="${g.gid}" title="${g.upset ? 'Upset! ' : ''}Open box score"><span class="${!hw ? 'b' : 'muted'}">${esc(g.aAbbr)} ${g.as}</span><span class="${hw ? 'b' : 'muted'}">${esc(g.hAbbr)} ${g.hs}</span></div>`; }).join('')}</div></div>` : '';
   return `
@@ -78,6 +78,7 @@ PAGES3.home = async () => {
         ${T('#/roster', '🏈', 'Roster', `${d.counts.ACT || 0}/53 active · ${d.counts.PS || 0} PS`, 'Your players, contracts and roster moves')}
         ${T('#/lineup', '📋', 'Adjust Lineup', 'Set your starters on the field', 'Pick who lines up at every spot: LT, slot, nickel and more')}
         ${['REGULAR_SEASON', 'PLAYOFFS'].includes(ph) ? T('#/prep', '🏋️', 'Week Prep', d.prep ? `${esc(d.prep.label)} · ${d.prep.grade}${d.prep.auto ? ' (staff)' : ''}` : 'Plan this week', 'Choose a training focus and intensity for your next game') : ''}
+        ${d.ready ? T('#/resign', '✒️', 'Re-sign Players', `${d.ready} ready to negotiate`, 'Contract-year and extension-eligible players: negotiate any time', d.readyHot ? 'accent' : '') : ''}
         ${T('#/trade', '🔁', 'Trade Center', 'Build a deal', 'Trade players and picks with any team')}
         ${T('#/fa', '✍️', 'Free Agency', ph === 'FREE_AGENCY' ? 'LIVE now' : 'Available players', 'Sign free agents')}
         ${T('#/draft', '🎯', 'Draft & Scouting', ph === 'DRAFT' ? 'LIVE now' : 'Scout prospects', 'Scout the next draft class')}
@@ -93,7 +94,7 @@ PAGES3.home = async () => {
     <div class="hub-side">
       <div class="card"><div class="card-h"><h2>To do</h2><span class="tiny muted">${esc(APP.header.phaseLabel)}</span></div>${todo}</div>
       ${d.events.length || d.offers.length ? `<div class="card"><h2>Needs your attention</h2>${d.events.map((e) => `<div class="evt"><h4>⚠️ ${esc(e.title)}</h4><div class="small" style="margin-bottom:8px">${esc(e.text)}</div><div class="row">${e.choices.map(([k, l]) => `<button class="btn sm" data-act="evt" data-id="${e.id}" data-c="${k}">${esc(l)}</button>`).join('')}</div></div>`).join('')}${d.offers.map((o) => `<div class="evt"><h4>📨 Offer from ${logo(o.from.logo, 'sm')} ${esc(o.from.abbr)}</h4><div class="small">They want <b>${o.getV.players.map((p) => esc(p.name)).join(', ')}${o.getV.picks.map((p) => esc(p.label)).join(', ')}</b> for <b>${[...o.giveV.players.map((p) => `${esc(p.name)} (${p.pos} ${p.ovr})`), ...o.giveV.picks.map((p) => esc(p.label))].join(', ')}</b></div><div class="row" style="margin-top:8px"><button class="btn sm pri" data-act="respondOffer" data-id="${o.id}" data-a="1">Accept</button><button class="btn sm" data-act="respondOffer" data-id="${o.id}" data-a="0">Decline</button></div></div>`).join('')}</div>` : ''}
-      <div class="card"><div class="card-h"><h2>Injury report</h2><a class="small" href="#/roster" title="Manage IR on your roster">Roster ›</a></div>${d.injured.length ? d.injured.sort((a, b) => (b.inj.se ? 99 : b.inj.wk) - (a.inj.se ? 99 : a.inj.wk)).slice(0, 8).map((p) => `<div class="mini-row" style="align-items:flex-start">${pname(p, { sub: `${p.pos}${p.status === 'IR' ? ' · IR' : ''}` })}<div class="r small" style="max-width:55%">${injText(p)}</div></div>`).join('') : '<div class="muted small">No injuries. Everyone is healthy.</div>'}</div>
+      <div class="card"><div class="card-h"><h2>Injury report</h2><a class="small" href="#/roster" title="Manage IR on your roster">Roster ›</a></div>${d.injured.length ? d.injured.sort((a, b) => b.ovr - a.ovr).slice(0, 5).map((p) => `<div class="mini-row" style="align-items:flex-start">${pname(p, { sub: `${p.pos}${p.status === 'IR' ? ' · IR' : ''}` })}<div class="r small" style="max-width:55%">${injText(p)}</div></div>`).join('') : '<div class="muted small">No injuries. Everyone is healthy.</div>'}</div>
       <div class="card"><div class="card-h"><h2>${esc(t.conf)} ${esc(t.div)}</h2><a class="small" href="#/standings">Standings ›</a></div>${d.divStand.map((x, i) => `<div class="mini-row ${x.tid === t.tid ? 'me' : ''}"><span class="dim">${i + 1}</span>${logo(x.logo, 'sm')}<a href="#/team/${x.tid}">${esc(x.abbr)}</a><span class="r">${rec(x)}</span></div>`).join('')}</div>
       <div class="card"><div class="card-h"><h2>Headlines</h2><a class="small" href="#/news">All news ›</a></div>${newsList(d.news.slice(0, 6))}</div>
     </div>
@@ -117,7 +118,7 @@ PAGES3.lineup = async ([tidS]) => {
   const tid = tidS ? +tidS : session.tid;
   const [d, li] = await Promise.all([call('depth', { tid }), call('lineupInfo', { tid })]);
   const tabs = `<div class="tabs">${Object.entries(TABS).map(([k, l]) => `<a class="${depthUnit === k ? 'on' : ''}" data-act="depthUnit" data-k="${k}">${l}</a>`).join('')}</div>`;
-  const head = `<div class="page-h"><h1>Adjust Lineup</h1><span class="sub">${esc(d.team.region)} ${esc(d.team.name)} · ${esc(li.scheme.off)} offense · ${esc(li.scheme.def)} defense</span><div class="right">${d.mine ? `<select data-change="injAutoSel" title="What happens to your lineup when a starter gets hurt"><option value="1" ${d.injAuto ? 'selected' : ''}>Injuries: staff adjusts lineup</option><option value="0" ${d.injAuto ? '' : 'selected'}>Injuries: I'll adjust manually</option></select>` : ''}<a class="btn" href="#/depth" title="The full position-by-position depth chart">Depth Chart</a>${d.mine ? '<button class="btn" data-act="depthAuto" title="Let your coaches set the best lineup, roles and packages">Auto-set all</button>' : ''}</div></div>`;
+  const head = `<div class="page-h"><h1>Adjust Lineup</h1><span class="sub">${esc(d.team.region)} ${esc(d.team.name)} · ${esc(li.scheme.off)} offense · ${esc(li.scheme.def)} defense</span><div class="right">${d.mine ? `<select data-change="injAutoSel" title="What happens to your lineup when a starter gets hurt"><option value="1" ${d.injAuto ? 'selected' : ''}>Injuries: staff adjusts lineup</option><option value="0" ${d.injAuto ? '' : 'selected'}>Injuries: I'll adjust manually</option></select>` : ''}${d.mine ? '<button class="btn" data-act="depthAuto" title="Let your coaches set the best lineup, roles and packages">Auto-set all</button>' : ''}</div></div>`;
   if (depthUnit === 'roles') return head + tabs + rolesView(li);
   if (depthUnit === 'scheme') return head + tabs + schemeView(li);
   const R = Object.fromEntries(li.roles.map((r) => [r.key, r]));
@@ -462,3 +463,100 @@ PAGES3.stories = async () => {
     ${!d.active.length && !d.done.length ? '<div class="card muted">Your storylines for the season are written when the preseason starts.</div>' : ''}`;
 };
 ACTIONS.storySeason = (el) => { storySeason = +el.value; rerender(); };
+
+// ---------- Re-sign Players (Madden-style): everyone you can negotiate with right now
+const RS = { tab: 'all', sel: null, board: null, pos: 'ALL' };
+const RS_GROUP = { expiring: ['EXPIRING', 'Contract is up. Re-sign him now, tag him, or he becomes a free agent.', 'bad'],
+  final: ['CONTRACT YEAR', 'Final year of his deal. Extend him now or he hits the market after the season.', 'warn'],
+  extend: ['EXTENSION', 'Two or three years left. Lock him up early, often for less.', 'acc'],
+  done: ['SIGNED', 'Already signed a new deal this year.', 'good'] };
+const RS_POS = { ALL: null, OFF: ['QB', 'RB', 'FB', 'WR', 'TE', 'OT', 'OG', 'C'], DEF: ['EDGE', 'DT', 'LB', 'CB', 'S'], ST: ['K', 'P', 'LS'] };
+function rsList(b) {
+  return b.players.filter((p) => (RS.tab === 'all' ? p.group !== 'done' : p.group === RS.tab) && (!RS_POS[RS.pos] || RS_POS[RS.pos].includes(p.pos)));
+}
+function rsRow(p, b) {
+  const g = RS_GROUP[p.group];
+  const ask = p.ask ? `<b>${money(p.ask.apy)}</b><span class="dim"> × ${p.ask.years}</span>` : '<span class="dim">—</span>';
+  return `<div class="rs-row ${RS.sel === p.pid ? 'on' : ''} ${p.group}" data-act="rsSel" data-pid="${esc(p.pid)}">
+    <span class="rs-ovr">${ovr(p.ovr)}</span>
+    <span class="rs-name">${hs(p.hs, 'sm', p)}<span><b>${esc(p.name)}</b><small>${esc(p.pos)} · ${p.age} yrs${injBadge(p) ? ' ' + injBadge(p) : ''}</small></span></span>
+    <span class="rs-c hide-m">${devBadge(p.dev) || '<span class="dim">—</span>'}</span>
+    <span class="rs-c rs-st"><span class="rs-tag ${g[2]}">${p.group === 'final' ? 'FINAL YR' : g[0]}</span></span>
+    <span class="rs-c num hide-m">${p.group === 'expiring' ? '<span class="dim">—</span>' : money(p.curHit)}</span>
+    <span class="rs-c num">${p.group === 'done' ? `<span class="good">${money(p.contract.apy)} thru ${p.contract.exp}</span>` : ask}</span>
+    <span class="rs-c rs-int hide-m">${p.interest ? `<span class="${p.interest.c}">${esc(p.interest.l)}</span>${meter(p.interest.v, 100, null, 'thin')}` : ''}</span>
+  </div>`;
+}
+function rsCard(p, b) {
+  if (!p) return `<div class="rs-card empty"><div class="muted">Pick a player to see his contract situation.</div></div>`;
+  const g = RS_GROUP[p.group];
+  const a = p.ask;
+  const total = a ? a.apy * a.years : 0;
+  const yrsTxt = p.group === 'expiring' ? `Contract expired after ${b.season}` : p.group === 'done' ? `Signed through ${p.contract.exp}` : `${p.yrsLeft} year${p.yrsLeft > 1 ? 's' : ''} left (thru ${p.contract.exp})`;
+  return `<div class="rs-card" style="--tc:${esc(p.tc || '#334155')}">
+    <div class="rs-hero">
+      <div class="rs-hero-img">${hs(p.hs, 'lg', p)}</div>
+      <div class="rs-hero-txt">
+        <div class="rs-jn">${p.jn != null ? '#' + esc(p.jn) : ''} ${esc(p.pos)}</div>
+        <div class="rs-fn">${esc(p.fn)}</div><div class="rs-ln">${esc(p.ln)}</div>
+        <div class="rs-meta">${p.age} yrs · ${p.expYrs ? `${p.expYrs} yr${p.expYrs > 1 ? 's' : ''} pro` : 'Rookie'} ${devBadge(p.dev)} <span class="dim">${esc(p.dev)}</span></div>
+      </div>
+      <div class="rs-hero-ovr">${ovr(p.ovr, 'lg')}<small>OVR</small>${p.potEst > p.ovr + 2 ? `<small class="dim">POT ${p.potEst}</small>` : ''}</div>
+    </div>
+    <div class="rs-status ${g[2]}"><b>${g[0]}</b><span>${esc(g[1])}</span></div>
+    <div class="rs-sec"><div class="rs-sec-h">Key ratings</div>${p.keyR.map((r) => `<div class="rs-attr"><span>${esc(r.n)}</span>${meter(r.v, 100, r.v >= 85 ? 'var(--good)' : r.v >= 70 ? 'var(--accent)' : 'var(--warn)', 'thin')}<b>${r.v}</b></div>`).join('')}</div>
+    <div class="rs-grid2">
+      <div class="rs-box"><div class="rs-sec-h">Current contract</div>
+        ${p.group === 'expiring' ? `<div class="rs-big dim">Expired</div><div class="tiny muted">Was ${money(p.contract.apy)}/yr</div>` : `<div class="rs-big">${money(p.contract.apy)}<small>/yr</small></div><div class="tiny muted">${esc(yrsTxt)}${p.contract.rookie ? ' · rookie deal' : ''}</div>
+        ${p.years.length ? `<div class="rs-yrs">${p.years.map((y) => `<span><small>${y.s}</small>${money(y.hit)}</span>`).join('')}</div>` : ''}`}
+        ${p.voidMoney ? `<div class="tiny warn" style="margin-top:4px" title="Bonus money parked in void years. It becomes dead money if he leaves, or spreads over his next deal if you re-sign him.">${money(p.voidMoney)} in void years</div>` : ''}
+      </div>
+      <div class="rs-box ask"><div class="rs-sec-h">${p.group === 'done' ? 'New deal' : 'He is asking'}</div>
+        ${p.group === 'done' ? `<div class="rs-big good">${money(p.contract.apy)}<small>/yr</small></div><div class="tiny muted">Through ${p.contract.exp}</div>`
+          : a ? `<div class="rs-big">${money(a.apy)}<small>/yr</small></div><div class="tiny muted">${a.years} yr${a.years > 1 ? 's' : ''} · ${money(total)} total · ${Math.round(a.gtdPct * 100)}% guaranteed</div>
+          <div class="tiny dim" style="margin-top:2px">Market value ${money(a.mv)}/yr</div>` : '<div class="dim">—</div>'}
+      </div>
+    </div>
+    ${p.interest ? `<div class="rs-sec"><div class="rs-sec-h">Interest in staying <b class="${p.interest.c}" style="float:right">${esc(p.interest.l)}</b></div>${meter(p.interest.v, 100, p.interest.v >= 62 ? 'var(--good)' : p.interest.v >= 45 ? 'var(--accent)' : p.interest.v >= 28 ? 'var(--warn)' : 'var(--bad)')}
+      ${p.interest.why ? `<div class="tiny muted" style="margin-top:4px">${esc(p.interest.why)}</div>` : ''}
+      ${a?.reasons?.length ? `<div class="chips" style="margin-top:6px">${a.reasons.map((r) => `<span class="pill" title="${esc(r.d)}">${esc(r.l)}</span>`).join('')}</div>` : ''}
+      ${p.talks ? `<div class="tiny muted" style="margin-top:4px">Talks this phase: ${p.talks.tries} offer${p.talks.tries === 1 ? '' : 's'} made (his patience: about ${p.talks.patience}).</div>` : ''}</div>` : ''}
+    <div class="rs-actions">
+      ${p.mode ? `<button class="btn pri rs-go" data-act="negotiate" data-pid="${esc(p.pid)}" data-mode="${p.mode}" ${p.interest?.v === 0 ? 'disabled' : ''}>${p.mode === 'resign' ? 'Re-sign' : 'Negotiate extension'} ▶</button>` : ''}
+      ${p.group === 'expiring' && b.tagAvail ? `<a class="btn" href="#/player/${encodeURIComponent(p.pid)}" title="Franchise or transition tag: a one-year deal at a set price. One per year.">Tag options</a>` : ''}
+      <a class="btn ghost" href="#/player/${encodeURIComponent(p.pid)}">Full profile</a>
+    </div>
+  </div>`;
+}
+function rsBody(b) {
+  const list = rsList(b);
+  if (!list.find((p) => p.pid === RS.sel)) RS.sel = list[0]?.pid || null;
+  const sel = b.players.find((p) => p.pid === RS.sel);
+  return `<div class="rs-wrap">
+    <div class="rs-list">
+      <div class="rs-row head"><span class="rs-ovr">OVR</span><span class="rs-name">Player</span><span class="rs-c hide-m">Dev</span><span class="rs-c rs-st">Status</span><span class="rs-c num hide-m">Cap hit</span><span class="rs-c num">${RS.tab === 'done' ? 'New deal' : 'Asking'}</span><span class="rs-c hide-m">Interest</span></div>
+      ${list.length ? list.map((p) => rsRow(p, b)).join('') : `<div class="rs-empty muted">${RS.tab === 'done' ? 'No new deals signed yet this year.' : 'Nobody in this group right now.'}</div>`}
+    </div>
+    ${rsCard(sel, b)}
+  </div>`;
+}
+PAGES3.resign = async () => {
+  const b = RS.board = await call('resignBoard', {});
+  if (RS.tab === 'expiring' && !b.counts.expiring) RS.tab = 'all';
+  const ready = b.counts.expiring + b.counts.final + b.counts.extend;
+  const tabs = [['all', 'All', ready], ...(b.resignPhase ? [['expiring', 'Expiring', b.counts.expiring]] : []), ['final', 'Contract year', b.counts.final], ['extend', 'Extension eligible', b.counts.extend], ['done', 'Signed', b.counts.done]];
+  const capBox = (l, v, sub) => `<div class="rs-cap"><small>${l}</small><b class="${v < 0 ? 'bad' : ''}">${money(v)}</b>${sub ? `<span class="tiny dim">${sub}</span>` : ''}</div>`;
+  return `<div class="page-h"><h1>Re-sign Players</h1><span class="sub">${b.resignPhase ? 'Re-signing period: expiring contracts must be re-signed or tagged before free agency opens' : 'Players ready to negotiate. Extend anyone in his final year (or with 2-3 years left) any time during the season'}</span></div>
+  <div class="rs-bar">
+    <div class="rs-ready"><b>${ready}</b><small>Ready to<br>negotiate</small></div>
+    ${capBox(`${b.capSeason} cap space`, b.cap.space)}
+    ${capBox(`${b.cap.nextSeason} projected`, b.cap.next, 'before new deals')}
+    <a class="btn sm" href="#/cap" style="margin-left:auto">Salary cap ›</a>
+  </div>
+  <div class="rs-tabsrow"><div class="tabs">${tabs.map(([k, l, n]) => `<a class="${RS.tab === k ? 'on' : ''}" data-act="rsTab" data-k="${k}">${l} <span class="rs-n">${n}</span></a>`).join('')}</div>
+    <div class="btn-group">${Object.keys(RS_POS).map((k) => `<button class="btn sm ${RS.pos === k ? 'pri' : ''}" data-act="rsPos" data-k="${k}">${k}</button>`).join('')}</div></div>
+  <div id="rsBody">${rsBody(b)}</div>`;
+};
+ACTIONS.rsSel = (el) => { RS.sel = el.dataset.pid; $('#rsBody').innerHTML = rsBody(RS.board); if (window.innerWidth <= 860) $('.rs-card')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); };
+ACTIONS.rsTab = (el) => { RS.tab = el.dataset.k; RS.sel = null; rerender(); };
+ACTIONS.rsPos = (el) => { RS.pos = el.dataset.k; RS.sel = null; $('#rsBody').innerHTML = rsBody(RS.board); document.querySelectorAll('[data-act=rsPos]').forEach((x) => x.classList.toggle('pri', x.dataset.k === RS.pos)); };
