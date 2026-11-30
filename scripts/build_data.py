@@ -688,10 +688,14 @@ def _espn_rec(it, team_name=None):
     rec = {"date": (det.get("returnDate") or "")[:10] or None, "status": st, "type": det.get("type") or (typ.get("description") if isinstance(typ, dict) else None), "com": com, "team": team_name}
     m = _re.search(r"(?:until|before|by|in|for|around|return(?:ing)?(?: in| for)?)\s+Week\s+(\d{1,2})", com, _re.I)
     if m: rec["cweek"] = int(m.group(1))
-    # season-ending only when it's definite ("could miss the rest of the season" is not)
+    # season-ending only when it's definite ("could miss the rest of the season" is not), and not negated right before
+    # the phrase ("won't miss the rest of the season", "avoided a season-ending injury")
     for sent in _re.split(r"(?<=[.!?])\s+", com):
-        if _re.search(r"season-ending|out for the (?:rest of the )?season|(?:miss|out for) the (?:rest|remainder) of the (?:\d{4} )?season", sent, _re.I) and not _re.search(r"\b(could|may|might|possibl\w*|potential\w*|chance|if|unless|fear\w*|risk)\b", sent, _re.I):
-            rec["se"] = True
+        if _re.search(r"\b(could|may|might|possibl\w*|potential\w*|chance|if|unless|fear\w*|risk|hope\w*|optimis\w*|unlikely)\b", sent, _re.I): continue
+        for m in _re.finditer(r"season-ending|out for the (?:rest of the )?season|(?:miss|out for) the (?:rest|remainder) of the (?:\d{4} )?season", sent, _re.I):
+            before = sent[max(0, m.start() - 45):m.start()]
+            if not _re.search(r"\b(not|never|no|avoid\w*|rather|instead|without)\b|n't\b", before, _re.I):
+                rec["se"] = True
     return rec
 # 1) per-team injury lists from ESPN's core API: complete (the league-wide feed stops at 25 per team)
 try:
@@ -787,10 +791,11 @@ def injury_status(gid, name, team, on_ir, default_type, e=None):
     if on_ir: out["ir"] = True; out["irw"] = placed
     e = e or ESPN_RET.get(_norm(name))
     if e and e.get("type") and out["type"] == "Undisclosed": out["type"] = e["type"]
-    if e and e.get("se"):
-        out.update({"wk": 99, "se": True}); out["src"] = "report"; return out
     wk_ = None
     if e and e.get("date"): wk_ = weeks_out_for_date(team, e["date"])
+    # a return date inside this season beats a note that sounds season-ending ("won't miss the rest of the season")
+    if e and e.get("se") and (wk_ is None or wk_ >= 99):
+        out.update({"wk": 99, "se": True}); out["src"] = "report"; return out
     elif e and e.get("cweek"): wk_ = max(0, e["cweek"] - CUR_WEEK)
     if wk_ is not None and wk_ >= 99:
         out.update({"wk": 99, "se": True}); out["src"] = "report"; return out
@@ -1039,5 +1044,11 @@ if ESPN_RET:
     for o in sorted([o for o in _ir if o["inj"].get("src") != "report"], key=lambda o: -(o.get("ovr") or 0))[:15]:
         e = ESPN_RET.get("id:" + str(o.get("_eid"))) or ESPN_RET.get(_norm(f'{o.get("fn")} {o.get("ln")}'))
         print("  check", o.get("fn"), o.get("ln"), "->", (e["status"], e["date"], e.get("cweek"), e.get("se"), (e["com"] or "")[:160]) if e else "not on ESPN list", flush=True)
+if ESPN_RET:
+    _se = sorted([o for o in out_players if o.get("inj", {}).get("se")], key=lambda o: -(o.get("ovr") or 0))[:20]
+    print("season-ending (top by rating):", flush=True)
+    for o in _se:
+        e = ESPN_RET.get("id:" + str(o.get("_eid"))) or ESPN_RET.get(_norm(f'{o.get("fn")} {o.get("ln")}'))
+        print("  ", o.get("fn"), o.get("ln"), o.get("pos"), o["inj"].get("type"), "->", (e["status"], e["date"], (e["com"] or "")[:200]) if e else "no ESPN entry (estimate)", flush=True)
 print("players", len(out_players), "games", len(GAMES), "completed", len(completed), "lastFullWeek", last_full_week,
       "bytes", os.path.getsize(OUT))
