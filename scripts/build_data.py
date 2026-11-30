@@ -675,6 +675,7 @@ def week_for_date(team, date):
 
 # Official expected return dates (ESPN's injury report). Best source when reachable; the estimate is the fallback.
 ESPN_RET = {}
+_EUSED = {}  # which ESPN entry each player's injury came from (for the log)
 def _get_json(url, timeout=30):
     req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 the-football-franchise-data"})
     with urllib.request.urlopen(req, timeout=timeout) as r:
@@ -899,6 +900,7 @@ for p in players:
     if gid in INJ and r.gstatus != "IR":
         o["inj"] = INJ[gid]
         e = espn_for(r)
+        _EUSED[id(o)] = e
         if e and e.get("date"):
             wk_ = weeks_out_for_date(fix_team(r.team), e["date"])
             if wk_ >= 99: o["inj"].update({"wk": 99, "se": True})
@@ -906,6 +908,7 @@ for p in players:
             o["inj"]["src"] = "report"
     if r.gstatus == "IR":
         e_ = espn_for(r)
+        _EUSED[id(o)] = e_
         if e_ and str(e_.get("status") or "").lower() == "active" and _re.search(r"activated|reinstated|designated to return|returned from", e_.get("com") or "", _re.I):
             o["st"] = "ACT"  # activated since the weekly roster file was published
         else:
@@ -1048,7 +1051,7 @@ if ESPN_RET:
     _se = sorted([o for o in out_players if o.get("inj", {}).get("se")], key=lambda o: -(o.get("ovr") or 0))[:20]
     print("season-ending (top by rating):", flush=True)
     for o in _se:
-        e = ESPN_RET.get("id:" + str(o.get("_eid"))) or ESPN_RET.get(_norm(f'{o.get("fn")} {o.get("ln")}'))
+        e = _EUSED.get(id(o))
         print("  ", o.get("fn"), o.get("ln"), o.get("pos"), o["inj"].get("type"), "->", (e["status"], e["date"], (e["com"] or "")[:200]) if e else "no ESPN entry (estimate)", flush=True)
 print("players", len(out_players), "games", len(GAMES), "completed", len(completed), "lastFullWeek", last_full_week,
       "bytes", os.path.getsize(OUT))
