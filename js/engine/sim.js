@@ -174,9 +174,9 @@ export function simGame(game, opts = {}) {
   const prs = game.type === 'PRE' ? [null, null] : [prepFor(game.h, game.a), prepFor(game.a, game.h)];
   [H, A].forEach((u, i) => {
     u.prep = prepEffects(prs[i]);
-    if (u.prep) { rateUnit(u); u.ocB += u.prep.film * 0.22; u.dcB += u.prep.film * 0.22; }
+    if (u.prep) rateUnit(u);
   });
-  const box = { pl: {}, tm: [mkTeamBox(game.h), mkTeamBox(game.a)], scoring: [], plays: [], inj: [], prep: prs.map((x) => (x ? { focus: x.focus, int: x.int, grade: x.grade } : null)) };
+  const box = { pl: {}, tm: [mkTeamBox(game.h), mkTeamBox(game.a)], scoring: [], plays: [], inj: [], prep: prs.map((x) => (x ? { off: x.off, def: x.def, int: x.int, grade: x.grade } : null)) };
   const U = [H, A];
   for (const u of U) for (const p of u.all) inc(box, p, 'gp', 1);
   const S = { q: 1, clock: 900, score: [0, 0], off: 0, yl: 25, down: 1, dist: 10, to: [3, 3], ot: false, otPoss: [0, 0], otFirst: null, over: false, plays: 0, half2Kick: null };
@@ -193,6 +193,8 @@ export function simGame(game, opts = {}) {
   const mo = game.type === 'PRE' ? [0, 0] : [takeMomentum(game.h) * 0.6, takeMomentum(game.a) * 0.6];
   const form = [gauss(0, 1.4 * upset) + homeAdv / 2 + sf(game.h) + edge + mo[0], gauss(0, 1.4 * upset) - homeAdv / 2 + sf(game.a) - edge + mo[1]];
   const scoringAdj = (sl.scoring ?? 1);
+  // week prep: ball security (offense) and takeaway drills (defense) move turnover odds a little
+  const prepTO = () => { const o = U[S.off], d = U[1 - S.off]; return (1 - (o.prep?.ballsec || 0) * 0.06) * (1 + (d.prep?.take || 0) * 0.06); };
 
   const coin = chance(0.5) ? 0 : 1; // team that receives first
   S.half2Kick = coin;
@@ -446,7 +448,7 @@ export function simGame(game, opts = {}) {
     if (!carrier) { carrier = o.WR[0]; }
     // box count: heavy offensive sets add a blocker; base defenses add a run defender, dime takes one away
     const boxAdj = (pk.o3 ? 0 : 0.3) + (pk.dp === 'base' ? -0.3 - (d.r.baseRun - 70) / 40 : pk.dp === 'dime' ? 0.45 : 0) - d.sd.run * 0.5;
-    const blockD = ((o.r.rbk - d.r.runD) / 12.5) + (form[S.off] - form[1 - S.off]) * 0.18 + (o.ocB - d.dcB) * 0.25 + boxAdj;
+    const blockD = ((o.r.rbk - d.r.runD) / 12.5) + (form[S.off] - form[1 - S.off]) * 0.18 + (o.ocB - d.dcB) * 0.25 + boxAdj + (S.yl >= 80 ? (o.prep?.rz || 0) * 0.15 : 0);
     const RW = o.so.run === 'zone' ? [0.4, 0.15, 0.15, 0.3] : o.so.run === 'gap' ? [0.2, 0.4, 0.15, 0.25] : [0.3, 0.25, 0.2, 0.25];
     const carQ = carrier ? (eff(carrier, 'vis') * RW[0] + eff(carrier, 'btk') * RW[1] + eff(carrier, 'elu') * RW[2] + eff(carrier, 'spd') * RW[3] - 76) / 10 : -1;
     let y;
@@ -463,7 +465,7 @@ export function simGame(game, opts = {}) {
       }
     }
     // fumble
-    const fumP = 0.0085 * Math.exp(-((carrier ? eff(carrier, 'car') : 60) - 75) / 14) * (sl.turnovers ?? 1);
+    const fumP = 0.0085 * Math.exp(-((carrier ? eff(carrier, 'car') : 60) - 75) / 14) * (sl.turnovers ?? 1) * prepTO();
     const pen = penaltyCheck();
     const time = hurry() ? 21 + rnd() * 6 : milk() ? 41 + rnd() * 3 : 36 + rnd() * 7;
     if (pen && pen.name !== 'Defensive pass interference') return applyPenalty(pen, time * 0.3, true);
@@ -533,7 +535,7 @@ export function simGame(game, opts = {}) {
         const sacker = chance(0.3) ? (pick([...rushersFor(d, pk.passDown), ...d.LB.slice(0, 3), ...d.S.slice(0, 2)].filter((x) => x && x !== rusher)) || rusher) : rusher;
         inc(box, qb, 'sk'); inc(box, qb, 'skyd', yds); inc(box, sacker, 'sck'); inc(box, beaten, 'skA');
         tb(S.off).sk++; tb(S.off).skYd += yds;
-        if (chance(0.11 * (sl.turnovers ?? 1))) {
+        if (chance(0.11 * (sl.turnovers ?? 1) * prepTO())) {
           inc(box, qb, 'fum'); inc(box, rusher, 'ff');
           if (chance(0.5)) { inc(box, qb, 'fumL'); tb(S.off).fum++; const nyl = S.yl - yds; if (nyl <= 0) { safety(); return; } turnover(100 - nyl, `${nm(qb)} strip-sacked by ${nm(rusher)}, ${d.t.abbr} recover`); return; }
         }
@@ -603,7 +605,7 @@ export function simGame(game, opts = {}) {
       + (depth === 'dp' ? (d.sd.deep - 1) * 0.12 : depth === 'md' ? (d.sd.deep - 1) * 0.05 : (d.sd.shortC - 1) * 0.5)
       + (S.down <= 2 && o.so.pa && (depth === 'md' || depth === 'dp') ? o.so.pa * (o.r.rbk > d.r.runD ? 1 : 0.5) : 0)
       + (S.down === 3 ? (o.so.third || 0) : 0)
-      + 0.005 * ((o.prep?.pass || 0) - (d.prep?.cover || 0));
+      + 0.005 * ((o.prep?.pass || 0) - (d.prep?.cover || 0)) + (S.yl >= 80 ? 0.012 * (o.prep?.rz || 0) : 0);
     cp = clamp(cp, 0.12, 0.93);
     inc(box, qb, 'att'); tb(S.off).att++;
     inc(box, tg, 'tgt'); inc(box, cov, 'tgtA');
@@ -630,7 +632,7 @@ export function simGame(game, opts = {}) {
       credTackle(tkl, yds <= 0);
       if (yac >= 12) missedTackle(d);
       const oob = chance(0.22);
-      if (S.yl + yds < 100 && S.yl + yds > 0 && chance(0.0055 * (sl.turnovers ?? 1))) {
+      if (S.yl + yds < 100 && S.yl + yds > 0 && chance(0.0055 * (sl.turnovers ?? 1) * prepTO())) {
         inc(box, tg, 'fum');
         if (chance(0.5)) {
           inc(box, tg, 'fumL'); tb(S.off).fum++; inc(box, tkl, 'ff');
@@ -642,7 +644,7 @@ export function simGame(game, opts = {}) {
       }
       advance(yds, oob ? (hurry() ? 7 : 22) : time, tg, 'pass', qb, cov);
     } else {
-      const intP = ({ scr: 0.006, sh: 0.016, md: 0.032, dp: 0.058 }[depth]) * Math.exp(-(o.r.qbDec - 76) / 16) * Math.exp(((cov ? eff(cov, 'hwk') : 70) - 75) / 28) * (pressured ? 1.55 : 1) * (sl.turnovers ?? 1) * 0.92;
+      const intP = ({ scr: 0.006, sh: 0.016, md: 0.032, dp: 0.058 }[depth]) * Math.exp(-(o.r.qbDec - 76) / 16) * Math.exp(((cov ? eff(cov, 'hwk') : 70) - 75) / 28) * (pressured ? 1.55 : 1) * (sl.turnovers ?? 1) * 0.92 * prepTO();
       if (chance(intP / (1 - cp))) {
         const picker = chance(0.55) ? cov : pick([...d.S, ...d.S, ...d.CB, ...d.LB.slice(0, 2)]);
         inc(box, qb, 'int'); inc(box, picker, 'dint'); tb(S.off).int++;

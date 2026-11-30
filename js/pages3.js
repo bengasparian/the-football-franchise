@@ -417,28 +417,52 @@ void closeModal; void modal; void delta; void gameCard; void injBadge;
 PAGES3.prep = async () => {
   const d = await call('prepInfo', { tid: session.tid });
   const head = `<div class="page-h"><h1>Week Prep</h1><span class="sub">${d.game === null ? '' : `${esc(d.week)} · ${d.home ? 'vs' : '@'} ${esc(d.opp.region)} ${esc(d.opp.name)}`}</span></div>`;
-  const hist = d.hist?.length ? `<div class="card"><h2>Recent weeks</h2>${d.hist.map((h) => `<div class="mini-row"><span class="tiny dim" style="width:60px">${esc(h.k.split(':')[1] && isNaN(+h.k.split(':')[1]) ? h.k.split(':')[1] : `Wk ${h.k.split(':')[1]}`)}</span><span style="flex:1">${esc(h.label || '')} · ${esc(h.int)}</span><span class="badge">${esc(h.grade || '')}</span><span class="small ${h.res > 0 ? 'good' : h.res < 0 ? 'bad' : ''}" style="width:90px;text-align:right">${h.res > 0 ? 'W' : h.res < 0 ? 'L' : 'T'} ${h.res > 0 ? '+' : ''}${h.res} vs ${esc(h.oppAbbr || '')}</span></div>`).join('')}</div>` : '';
+  const wk = (k) => { const x = k.split(':')[1]; return x && isNaN(+x) ? x : `Wk ${x}`; };
+  const hist = d.hist?.length ? `<div class="card"><h2>Recent weeks</h2>${d.hist.map((h) => `<div class="mini-row"><span class="tiny dim" style="width:52px">${esc(wk(h.k))}</span><span style="flex:1;min-width:0" class="small">${esc(h.label || '')} · ${esc(h.int)}${h.exec ? ` <span class="tiny dim">(${esc(h.exec)})</span>` : ''}</span><span class="grade g-${(h.grade || 'C')[0]}">${esc(h.grade || '')}</span><span class="small ${h.res > 0 ? 'good' : h.res < 0 ? 'bad' : ''}" style="width:86px;text-align:right">${h.res > 0 ? 'W' : h.res < 0 ? 'L' : 'T'} ${h.res > 0 ? '+' : ''}${h.res} ${esc(h.oppAbbr || '')}</span></div>`).join('')}</div>` : '';
   if (!d.game && !d.opp) return `${head}<div class="card muted">${esc(d.reason)}</div>${hist}`;
   const c = d.choice;
-  const unitRow = (u) => { const theyStrong = u.themRank <= 8, weStrong = u.meRank <= 8; return `<tr><td>${esc(u.label)}</td><td class="num ${weStrong ? 'good' : u.meRank >= 25 ? 'bad' : ''}">${u.me} <span class="tiny dim">#${u.meRank}</span></td><td class="num ${theyStrong ? 'bad' : u.themRank >= 25 ? 'good' : ''}">${u.them} <span class="tiny dim">#${u.themRank}</span></td></tr>`; };
-  const opt = (o) => `<button class="prep-opt ${c.focus === o.k ? 'on' : ''}" ${d.mine ? `data-act="prepSet" data-f="${o.k}"` : 'disabled'} title="${esc(o.desc)}"><div class="row" style="justify-content:space-between"><b>${esc(o.label)}</b><span class="grade g-${o.grade[0]}">${o.grade}</span></div><div class="tiny muted">${esc(o.desc)}</div>${o.best ? '<div class="tiny"><span class="badge grn">Staff recommends</span></div>' : ''}</button>`;
-  const ints = d.ints.map((i) => `<button class="btn ${c.int === i.k ? 'pri' : ''}" ${d.mine ? `data-act="prepInt" data-i="${i.k}"` : 'disabled'} title="${esc(i.desc)}">${esc(i.label)}<span class="tiny dim" style="margin-left:6px">${i.mult === 1 ? 'normal boost' : `${Math.round(i.mult * 100)}% boost`} · ${i.inj === 1 ? 'normal injuries' : `${i.inj > 1 ? '+' : ''}${Math.round((i.inj - 1) * 100)}% injuries`}</span></button>`).join('');
-  const cur = d.opts.find((o) => o.k === c.focus);
+  const opt = (o, side) => { const on = (side === 'off' ? c.off : c.def) === o.k; return `<button class="prep-opt ${on ? 'on' : ''}" ${d.mine ? `data-act="prepSet" data-side="${side}" data-f="${o.k}"` : 'disabled'} title="${esc(o.desc)}">
+    <div class="row" style="justify-content:space-between;gap:6px"><b>${esc(o.label)}</b><span class="grade g-${o.grade[0]}" title="How much this plan should help against this opponent">${o.grade}</span></div>
+    <div class="tiny muted">${esc(o.desc)}</div>${o.why ? `<div class="tiny prep-why">${esc(o.why)}</div>` : ''}${o.best ? '<div class="tiny"><span class="badge grn">Staff recommends</span></div>' : ''}
+    ${on ? `<div class="prep-drills">${o.drills.map((x) => `<span>${esc(x)}</span>`).join('')}</div>` : ''}</button>`; };
+  const ints = d.ints.map((i) => `<button class="btn ${c.int === i.k ? 'pri' : ''}" ${d.mine ? `data-act="prepInt" data-i="${i.k}"` : 'disabled'} title="${esc(i.desc)}">${esc(i.label)}<span class="tiny dim" style="margin-left:6px">${i.mult === 1 ? 'normal' : `${Math.round(i.mult * 100)}%`} boost · ${i.inj === 1 ? 'normal injuries' : `${i.inj > 1 ? '+' : ''}${Math.round((i.inj - 1) * 100)}% injuries`}</span></button>`).join('');
+  const offL = d.offOpts.find((o) => o.k === c.off)?.label, defL = d.defOpts.find((o) => o.k === c.def)?.label;
+  const spotN = d.spotPool.filter((p) => p.on).length;
+  const spot = `<div class="card"><div class="card-h"><h2>Extra reps</h2><span class="tiny muted">${spotN}/${d.spotMax} picked${c.spotAuto ? ' by your staff' : ''}</span></div>
+    <div class="small muted" style="margin-bottom:6px">Give up to ${d.spotMax} young players extra practice reps. They bank more development for the offseason. It does not change this week's game.</div>
+    ${d.spotPool.length ? d.spotPool.map((p) => `<label class="mini-row prep-spot ${p.on ? 'on' : ''}"><input type="checkbox" ${p.on ? 'checked' : ''} ${d.mine && (p.on || spotN < d.spotMax) ? '' : 'disabled'} data-change="prepSpot" data-pid="${esc(p.pid)}">${pname(p, { sub: `${p.pos} · ${p.age} yrs${p.inj ? ' · hurt' : ''}` })}<span class="r small">${ovr(p.ovr)} <span class="tiny dim" title="Scouted potential">POT ${p.potEst}</span></span></label>`).join('') : '<div class="muted small">No young players on the roster.</div>'}</div>`;
+  const unitRow = (u) => `<tr><td>${esc(u.label)}</td><td class="num ${u.meRank <= 8 ? 'good' : u.meRank >= 25 ? 'bad' : ''}">${u.me} <span class="tiny dim">#${u.meRank}</span></td><td class="num ${u.themRank <= 8 ? 'bad' : u.themRank >= 25 ? 'good' : ''}">${u.them} <span class="tiny dim">#${u.themRank}</span></td></tr>`;
+  const scout = `<div class="card"><h2>Scouting report: ${esc(d.opp.abbr)}</h2>
+    <div class="small" style="margin-bottom:8px"><b>${esc(d.scout.off)}</b> offense · <b>${esc(d.scout.def)}</b> defense</div>
+    ${d.scout.notes.length ? `<div class="prep-notes">${d.scout.notes.map((n) => `<div class="small ${n.c}">• ${esc(n.t)}</div>`).join('')}</div>` : ''}
+    <div class="tiny muted" style="margin:8px 0 4px;text-transform:uppercase;letter-spacing:.6px">Players to watch</div>
+    ${d.scout.threats.map((p) => `<div class="mini-row">${pname(p, { sub: p.pos })}<span class="r">${ovr(p.ovr)}</span></div>`).join('')}
+    <table class="tbl" style="margin-top:10px"><thead><tr><th>Unit</th><th class="num">${esc(d.team.abbr)}</th><th class="num">${esc(d.opp.abbr)}</th></tr></thead><tbody>${d.units.map(unitRow).join('')}</tbody></table>
+    <div class="tiny muted" style="margin-top:6px">League rank after #. A plan is worth the most against what they do best, or where your own unit needs help.</div></div>`;
   return `${head}
-    <div class="card prep-plan"><div class="row" style="gap:14px;flex-wrap:wrap"><div><div class="tiny muted">THIS WEEK'S PLAN</div><div class="cond" style="font-size:24px;font-weight:800">${esc(cur?.label || c.focus)} · ${esc(d.ints.find((i) => i.k === c.int)?.label || c.int)}</div></div><span class="grade big g-${c.grade[0]}" title="How much this plan should help against this opponent">${c.grade}</span>${c.auto ? '<span class="badge" title="You have not picked: your staff chose this">STAFF\'S PICK</span>' : '<span class="badge yel">YOUR CALL</span>'}${!c.auto && d.mine ? '<button class="btn sm" data-act="prepSet" data-f="auto" title="Let your coaches pick every week">Let my staff decide</button>' : ''}</div>
-      <div class="small muted" style="margin-top:6px">Your plan is locked in when the game is played. If you don't choose, your staff picks the best plan for the matchup (and simming several weeks always uses your staff's picks). Young players in the focused group also bank a little extra development for the offseason.</div></div>
-    <div class="grid g21"><div><div class="card"><h2>Training focus</h2><div class="prep-grid">${d.opts.map(opt).join('')}</div>
-      <h3 style="margin-top:14px">Intensity</h3><div class="btn-group">${ints}</div></div></div>
-      <div><div class="card"><h2>Scouting report</h2><table class="tbl"><thead><tr><th>Unit</th><th class="num">${esc(d.team.abbr)}</th><th class="num">${esc(d.opp.abbr)}</th></tr></thead><tbody>${d.units.map(unitRow).join('')}</tbody></table>
-        <div class="tiny muted" style="margin-top:6px">League rank in parentheses. Prep is worth the most against what they do best (protect against a top pass rush, cover a top passing game), or where your own unit needs help.</div></div>${hist}</div></div>`;
+    <div class="card prep-plan"><div class="prep-sum">
+      <div><small>OFFENSE</small><b>${esc(offL)}</b><span class="grade g-${c.gradeO[0]}">${c.gradeO}</span></div>
+      <div><small>DEFENSE</small><b>${esc(defL)}</b><span class="grade g-${c.gradeD[0]}">${c.gradeD}</span></div>
+      <div><small>INTENSITY</small><b>${esc(d.ints.find((i) => i.k === c.int)?.label || c.int)}</b></div>
+      <div title="How practice went this week. Better coaching staffs have fewer bad weeks."><small>PRACTICE REPORT</small><b>${esc(c.execLabel || '')}</b></div>
+      <div class="prep-badges">${c.auto ? '<span class="badge" title="You have not picked: your staff chose this">STAFF\'S PLAN</span>' : '<span class="badge yel">YOUR PLAN</span>'}${!c.auto && d.mine ? '<button class="btn sm" data-act="prepSet" data-side="off" data-f="auto" title="Let your coaches plan every week">Let my staff decide</button>' : ''}</div>
+    </div>
+    <div class="small muted" style="margin-top:8px">Prep is a small edge, about what a good week of practice is worth: the better team still usually wins. Your plan is locked in when the game is played. If you don't choose, your staff plans the week (simming several weeks always uses your staff's plans). Players in the focused groups also bank a little development for the offseason.</div></div>
+    <div class="grid g21"><div>
+      <div class="card"><h2>Offense</h2><div class="prep-grid">${d.offOpts.map((o) => opt(o, 'off')).join('')}</div></div>
+      <div class="card"><h2>Defense</h2><div class="prep-grid">${d.defOpts.map((o) => opt(o, 'def')).join('')}</div></div>
+      <div class="card"><h2>Intensity</h2><div class="btn-group">${ints}</div></div>
+      ${spot}
+    </div><div>${scout}${hist}</div></div>`;
 };
 ACTIONS.prepSet = async (el) => {
-  const d = await call('prepInfo', { tid: session.tid });
-  await act('setPrep', { tid: session.tid, focus: el.dataset.f, int: d.choice.int }, { msg: el.dataset.f === 'auto' ? 'Your staff will plan each week.' : null });
+  const f = el.dataset.f;
+  await act('setPrep', { tid: session.tid, ...(f === 'auto' ? { off: 'auto' } : { [el.dataset.side]: f }) }, { msg: f === 'auto' ? 'Your staff will plan each week.' : null });
 };
-ACTIONS.prepInt = async (el) => {
-  const d = await call('prepInfo', { tid: session.tid });
-  await act('setPrep', { tid: session.tid, focus: d.choice.focus, int: el.dataset.i });
+ACTIONS.prepInt = async (el) => { await act('setPrep', { tid: session.tid, int: el.dataset.i }); };
+ACTIONS.prepSpot = async (el) => {
+  const picked = [...document.querySelectorAll('[data-change=prepSpot]')].filter((x) => x.checked).map((x) => x.dataset.pid);
+  await act('setPrep', { tid: session.tid, spot: picked });
 };
 
 // ===================================================================== STORYLINES

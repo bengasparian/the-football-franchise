@@ -6,7 +6,7 @@ import { CITIES, BRANDS, crest, relocateTeam, rebrandTeam } from './relocation.j
 import { faTick, faStatus } from './fa.js';
 import { DEV, DEV_INFO, longevityLabel } from './dev.js';
 import { generateStories, storiesFor } from './storylines.js';
-import { PREP_FOCUS, PREP_INT, prepActive, prepFor, prepOptions, setUserPrep, unitProfile, gradeFor } from './prep.js';
+import { PREP_FOCUS, PREP_INT, OFF_FOCUS, DEF_FOCUS, SPOT_MAX, prepActive, prepFor, prepOptions, setUserPrep, unitProfile, gradeFor } from './prep.js';
 import { G, age, capFor, clamp, setRngState, rngState, fmtMoney, isUser, news, transaction, minSalary, psSalary } from './core.js';
 import { POSITIONS, POS_NAMES, PHASE_LABEL, ROUND_LABEL, DEFAULT_SLIDERS, SLIDER_INFO, DEPTH_SLOTS } from './const.js';
 import { createLeague } from './league.js';
@@ -155,7 +155,7 @@ export function dashboard({ tid }, ctx) {
     byeWeek: byeWeek(tid, m.season),
     todo: todoList(tid, ctx),
     stories: (() => { const all = storiesFor(tid); const act = all.filter((x) => x.status === 'active'); const recent = all.filter((x) => x.status !== 'active' && x.type !== 'revenge').slice(-2); return [...act.filter((x) => x.type === 'revenge'), ...act.filter((x) => x.type !== 'revenge'), ...recent].slice(0, 4).map((x) => ({ id: x.id, icon: x.icon, title: x.title, status: x.status, pct: x.pct, valueTxt: x.valueTxt, targetTxt: x.targetTxt, goal: x.goal.l, last: x.chapters.at(-1)?.text, player: x.player })); })(),
-    prep: (() => { if (!prepActive()) return null; const g = nextPrepGame(tid); if (!g) return null; const pr = prepFor(tid, g.h === tid ? g.a : g.h); return { label: PREP_FOCUS[pr.focus].label, grade: pr.grade, auto: !!pr.auto }; })(),
+    prep: (() => { if (!prepActive()) return null; const g = nextPrepGame(tid); if (!g) return null; const pr = prepFor(tid, g.h === tid ? g.a : g.h); return { label: `${PREP_FOCUS[pr.off].label} / ${PREP_FOCUS[pr.def].label}`, grade: pr.grade, auto: !!pr.auto }; })(),
     recapWeek: lastPlayedWeek(),
   };
 }
@@ -173,7 +173,7 @@ function todoList(tid, ctx) {
   const evs = Lg.events.filter((e) => e.tid === tid && e.open).length;
   if (evs) add(`Respond to ${evs} front-office decision${evs > 1 ? 's' : ''}`, '#/home', true);
   { const cs = teamCap(tid); if (cs.space < 0) add(`Get under the ${cs.season} salary cap (${fmtMoney(-cs.space)} over)`, '#/cap', true); }
-  if (prepActive() && nextPrepGame(tid)) { const g = nextPrepGame(tid); const pr = prepFor(tid, g.h === tid ? g.a : g.h); add(pr.auto ? `Plan this week's prep (your staff picked ${PREP_FOCUS[pr.focus].label}, ${pr.grade})` : `Week prep set: ${PREP_FOCUS[pr.focus].label} · ${pr.grade}`, '#/prep', false, !pr.auto); }
+  if (prepActive() && nextPrepGame(tid)) { const g = nextPrepGame(tid); const pr = prepFor(tid, g.h === tid ? g.a : g.h); add(pr.auto ? `Plan this week's prep (staff: ${PREP_FOCUS[pr.off].label} on offense, ${PREP_FOCUS[pr.def].label} on defense, ${pr.grade})` : `Week prep set: ${PREP_FOCUS[pr.off].label} / ${PREP_FOCUS[pr.def].label} · ${pr.grade}`, '#/prep', false, !pr.auto); }
   if (offers) add(`Review ${offers} trade offer${offers > 1 ? 's' : ''}`, '#/offers');
   if (cap.space < 0) add(`Get under the salary cap (${Math.round(cap.space / 1e5) / 10}M)`, '#/cap', true);
   const injStarters = ps.filter((p) => p.inj && p.inj.wk > 0 && Object.values(t.depth).some((d) => d.slice(0, 2).includes(p.pid)));
@@ -1117,7 +1117,8 @@ export function prepInfo({ tid } = {}, ctx = {}) {
   tid = tid ?? ctx.tid;
   const t = T(tid);
   const g = prepActive() ? nextPrepGame(tid) : null;
-  const hist = (t.prepHist || []).slice(0, 6).map((h) => ({ ...h, label: PREP_FOCUS[h.focus]?.label, oppAbbr: T(h.opp)?.abbr }));
+  const lbl = (f) => PREP_FOCUS[f]?.label || (f === 'film' ? 'Film Study' : f || '');
+  const hist = (t.prepHist || []).slice(0, 6).map((h) => ({ ...h, label: h.off ? `${lbl(h.off)} / ${lbl(h.def)}` : lbl(h.focus), oppAbbr: T(h.opp)?.abbr }));
   if (!g) return { active: prepActive(), game: null, team: teamLite(t), hist, mine: own(ctx, tid), reason: prepActive() ? (Lg.meta.phase === 'PLAYOFFS' ? 'Your season is over.' : Lg.games.some((x) => x.s === Lg.meta.season && x.type === 'REG' && x.w === Lg.meta.week && (x.h === tid || x.a === tid)) ? `Your Week ${Lg.meta.week} game has already been played. Advance the week to plan for the next one.` : 'No game this week (bye).') : 'Weekly prep starts in the regular season.' };
   const opp = g.h === tid ? g.a : g.h;
   const pr = prepFor(tid, opp);
@@ -1125,22 +1126,37 @@ export function prepInfo({ tid } = {}, ctx = {}) {
   const me = unitProfile(tid), them = unitProfile(opp);
   const all = Lg.teams.map((x) => unitProfile(x.tid));
   const rank = (f, v) => 1 + all.filter((x) => x[f] > v + 1e-9).length;
-  const units = ['pass', 'run', 'rush', 'cover', 'rund'].map((f) => ({ f, label: PREP_FOCUS[f].label, me: Math.round(me[f]), meRank: rank(f, me[f]), them: Math.round(them[f]), themRank: rank(f, them[f]) }));
-  const bestF = Object.entries(o).sort((a, b) => b[1].b - a[1].b)[0][0];
-  const opts = Object.entries(PREP_FOCUS).filter(([k]) => k !== 'zero').map(([k, F]) => ({ k, label: F.label, desc: F.desc, side: F.side, b: Math.round(o[k].b * 100) / 100, grade: gradeFor(o[k].b), fit: o[k].fit, best: k === bestF }));
+  const UL = { pass: 'Passing game', run: 'Run game', secure: 'Ball security', rush: 'Pass rush', cover: 'Coverage', rund: 'Run defense', hawk: 'Ball hawking' };
+  const units = Object.keys(UL).map((f) => ({ f, label: UL[f], me: Math.round(me[f]), meRank: rank(f, me[f]), them: Math.round(them[f]), themRank: rank(f, them[f]) }));
+  const grade = gradeFor;
+  const optsFor = (list) => { const best = list.slice().sort((a, b) => o[b].b * (b.startsWith('bal') ? 0.8 : 1) - o[a].b * (a.startsWith('bal') ? 0.8 : 1))[0];
+    return list.map((k) => ({ k, label: PREP_FOCUS[k].label, desc: PREP_FOCUS[k].desc, drills: PREP_FOCUS[k].drills, grade: grade(o[k].b), why: o[k].why, best: k === best })); };
+  // scouting report: their schemes, best players and how they line up against you
+  const sch = teamScheme(T(opp));
+  const threats = Object.values(Lg.players).filter((p) => p.tid === opp && p.status === 'ACT' && !(p.inj && p.inj.wk > 0)).sort((a, b) => b.r.ovr - a.r.ovr).slice(0, 4).map((p) => pRow(p));
+  const notes = [];
+  for (const u of units) {
+    if (u.themRank <= 6) notes.push({ t: `Their ${u.label.toLowerCase()} ranks #${u.themRank}`, c: 'bad' });
+    else if (u.themRank >= 27) notes.push({ t: `Their ${u.label.toLowerCase()} ranks #${u.themRank}: one to attack`, c: 'good' });
+  }
+  const spotSel = new Set(pr.spot || []);
+  const spotPool = Object.values(Lg.players).filter((p) => p.tid === tid && p.status === 'ACT' && ((p.exp ?? 0) <= 3 || spotSel.has(p.pid))).sort((a, b) => (spotSel.has(b.pid) - spotSel.has(a.pid)) || (((b.r.potEst ?? b.r.pot) - b.r.ovr) - ((a.r.potEst ?? a.r.pot) - a.r.ovr))).slice(0, 8)
+    .map((p) => ({ ...pRow(p), potEst: Math.round(p.r.potEst ?? p.r.pot ?? p.r.ovr), on: spotSel.has(p.pid), inj: p.inj && p.inj.wk > 0 ? p.inj : null }));
   return {
     active: true, mine: own(ctx, tid), team: teamLite(t), opp: teamLite(T(opp)), home: g.h === tid, week: Lg.meta.phase === 'PLAYOFFS' ? ROUND_LABEL[g.type] : `Week ${g.w}`,
-    choice: { focus: pr.focus, int: pr.int, auto: !!pr.auto, grade: pr.grade, b: pr.b }, opts, ints: Object.entries(PREP_INT).map(([k, I]) => ({ k, label: I.label, desc: I.desc, mult: I.mult, inj: I.inj })),
-    units, hist,
+    choice: { off: pr.off, def: pr.def, int: pr.int, auto: !!pr.auto, grade: pr.grade, gradeO: pr.gradeO, gradeD: pr.gradeD, exec: pr.exec, execLabel: pr.execLabel, spotAuto: !!pr.spotAuto },
+    offOpts: optsFor(OFF_FOCUS), defOpts: optsFor(DEF_FOCUS), spotMax: SPOT_MAX, spotPool,
+    ints: Object.entries(PREP_INT).map(([k, I]) => ({ k, label: I.label, desc: I.desc, mult: I.mult, inj: I.inj })),
+    units, scout: { off: sch.off, def: sch.def, threats, notes: notes.slice(0, 4) }, hist,
   };
 }
-export function setPrep({ tid, focus, int }, ctx) {
+export function setPrep({ tid, off, def, int, spot }, ctx) {
   requireOwn(ctx, tid);
   const g = nextPrepGame(tid);
   if (!g) throw new Error('No game to prepare for right now.');
   const opp = g.h === tid ? g.a : g.h;
-  const pr = setUserPrep(tid, opp, focus, int);
-  return { ok: true, grade: pr.grade, focus: pr.focus, int: pr.int };
+  const pr = setUserPrep(tid, opp, { off, def, int, spot });
+  return { ok: true, grade: pr.grade, off: pr.off, def: pr.def, int: pr.int };
 }
 
 // ------------------------------------------------------------------ storylines
