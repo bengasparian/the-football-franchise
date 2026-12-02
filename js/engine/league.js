@@ -176,7 +176,7 @@ export function createLeague(data, opts) {
   captureRefDist();
   refreshTeamRef(1); // fixes the league reference that team overalls are spread around
   L.meta.combineV = 2;
-  L.meta.physV = 1;
+  L.meta.physV = 2;
   L.realLastSB = REAL_HISTORY.sb.find((x) => x.s === L.meta.season - 1) || null; // last real Super Bowl, for storylines
   if (!L.fantasy) for (const ut of L.meta.userTids) generateStories(ut); // each new league starts with its own storylines
   for (const ut of L.meta.userTids) { setOwnerGoals(L.teams[ut]); if (L.teams[ut].scoutPts == null) L.teams[ut].scoutPts = 60; }
@@ -206,7 +206,7 @@ function importPlayer(d, tidOf, S0) {
     realPB: d.dr?.pb || 0, realAP: d.dr?.ap || 0, snap: d.snap,
   };
   const a = age(p, S0);
-  const attrs = genAttrs(p.pos, d.ovr, { hints: d.h || {}, cmb: d.cmb, wt: d.wt, ageY: a });
+  const attrs = genAttrs(p.pos, d.ovr, { hints: d.h || {}, cmb: d.cmb, eph: d.eph, wt: d.wt, ageY: a });
   p.r = { ovr: computeOvr(p.pos, attrs), a: attrs, hist: [] };
   // fine-tune so displayed matches model overall exactly
   if (p.r.ovr !== d.ovr) { const w = Object.keys(attrs); void w; p.r.ovr = d.ovr; }

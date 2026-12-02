@@ -1107,7 +1107,8 @@ export function editPlayer({ pid, ch = {} }, ctx) {
 // jumping from each player's real combine numbers (or believable ones), keeping every player's overall the same.
 export function upgradePhysicals(data) {
   const Lg = L();
-  if (!Lg || (Lg.meta.physV || 0) >= 1) return false;
+  if (!Lg || (Lg.meta.physV || 0) >= 2) return false;
+  if (!data?.players?.some((d) => d.eph)) return false; // wait for a data file with the expert physical ratings
   const real = new Map((data?.players || []).map((d) => [d.id, d]));
   let n = 0;
   for (const p of Object.values(Lg.players)) {
@@ -1115,12 +1116,12 @@ export function upgradePhysicals(data) {
     const d = real.get(p.pid);
     const before = computeOvr(p.pos, p.r.a);
     const ageY = p.status === 'PROSPECT' ? 22 : age(p);
-    const { ph } = physFrom(p.pos, p.wt || d?.wt, p.r.ovr, d?.cmb || p.combine || null, ageY);
+    const { ph } = physFrom(p.pos, p.wt || d?.wt, p.r.ovr, d?.cmb || p.combine || null, ageY, undefined, d?.eph);
     for (const k of PHYS) p.r.a[k] = ph[k];
     reSolveSkills(p.pos, p.r.a, before);
     n++;
   }
-  Lg.meta.physV = 1;
+  Lg.meta.physV = 2;
   return n > 0;
 }
 export function upgradeSave() { const a = upgradeCombines(); const b = upgradeVoidYears(); return a || b; }

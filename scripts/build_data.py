@@ -568,6 +568,7 @@ def _norm(n):
 EA_TEAM = {t["region"] + " " + t["name"]: t["abbr"] for t in TEAMS}
 ea_path = os.path.join(os.path.dirname(OUT) or ".", "ea_ratings.json")
 EA = {}
+EAPH = {}  # expert physical ratings (speed etc.), current for this season
 if os.path.exists(ea_path):
     ea = json.load(open(ea_path))
     EA_POS = {"HB": "RB", "LEDG": "EDGE", "REDG": "EDGE", "FS": "S", "SS": "S", "MIKE": "LB", "WILL": "LB", "SAM": "LB",
@@ -580,12 +581,12 @@ if os.path.exists(ea_path):
         nm = _norm(e["fn"] + e["ln"])
         ps = EA_POS.get(e.get("pos"), e.get("pos"))
         tm = EA_TEAM.get(e["team"].replace("NY ", "New York "), None)
-        by_name_team.setdefault((nm, tm), []).append((ps, e["ovr"]))
-        if e.get("bd"): by_name_bd.setdefault((nm, e["bd"]), []).append((ps, e["ovr"]))
-        by_name.setdefault(nm, []).append((ps, e["ovr"]))
+        by_name_team.setdefault((nm, tm), []).append((ps, e))
+        if e.get("bd"): by_name_bd.setdefault((nm, e["bd"]), []).append((ps, e))
+        by_name.setdefault(nm, []).append((ps, e))
         ln_ = _norm(e["ln"])
-        if e.get("bd"): by_ln_bd.setdefault((ln_, e["bd"]), []).append((ps, e["ovr"]))
-        by_ln_team.setdefault((ln_, tm), []).append((ps, e["ovr"]))
+        if e.get("bd"): by_ln_bd.setdefault((ln_, e["bd"]), []).append((ps, e))
+        by_ln_team.setdefault((ln_, tm), []).append((ps, e))
     def _pick(lst, pos):
         lst = [v for ps, v in (lst or []) if _ok(ps, pos)]
         return lst[0] if len(lst) == 1 else None
@@ -603,7 +604,9 @@ if os.path.exists(ea_path):
         if v is None and isinstance(r.birth_date, str): v = _pick(by_ln_bd.get((ln_, r.birth_date)), pos)
         if v is None: v = _pick(by_ln_team.get((ln_, r.team)), pos)
         if v is not None:
-            EA[p["gid"]] = v; matched += 1
+            EA[p["gid"]] = v["ovr"]; matched += 1
+            ph = {k: v[k] for k in ("spd", "acc", "agi", "str", "jmp") if isinstance(v.get(k), (int, float))}
+            if ph: EAPH[p["gid"]] = ph
     print("expert input matched", matched, "of", len(players))
     for pos in STARTERS:
         grp = [p for p in players if p["pos"] == pos]
@@ -898,6 +901,8 @@ for p in players:
         o["dr"] = {"y": int(r.entry_year), "r": 0, "p": int(r.draft_number), "tm": r.draft_club}
     if p["pfr"] and p["pfr"] in CB:
         o["cmb"] = {k: v for k, v in CB[p["pfr"]].items() if v is not None}
+    if gid in EAPH:
+        o["eph"] = EAPH[gid]
     if gid in CON:
         o["k"] = CON[gid]
     nm_full = f"{r.first_name} {r.last_name}"

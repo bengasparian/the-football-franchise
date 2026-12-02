@@ -109,10 +109,17 @@ export function synthCombine(pos, wt, ovr, c = {}, athl = gauss(0, 1)) {
 }
 // age-related loss of athleticism since the player was timed (the drills are from his rookie year)
 const physAge = (k, ageY) => (ageY > 28 ? (ageY - 28) * (k === 'str' ? 0.3 : k === 'jmp' ? 0.7 : 0.9) : 0);
-export function physFrom(pos, wt, ovr, cmb, ageY, athl) {
+// eph = current expert (Madden) physical ratings when we have them: they cover players with no combine numbers (pro day
+// only) and keep veterans' speed current; with real combine numbers too, the two are blended
+export function physFrom(pos, wt, ovr, cmb, ageY, athl, eph = null) {
+  const hasReal = !!(cmb && Object.keys(cmb).length);
   const full = synthCombine(pos, wt, ovr, cmb, athl);
   const ph = fromCombine(full, wt);
-  for (const k of PHYS) ph[k] = clamp(Math.round(ph[k] - physAge(k, ageY)), 15, 99);
+  for (const k of PHYS) {
+    let v = ph[k] - physAge(k, ageY);
+    if (eph && eph[k] != null) v = hasReal ? (v + eph[k]) / 2 : eph[k];
+    ph[k] = clamp(Math.round(v), 15, 99);
+  }
   return { ph, full };
 }
 // keep a player's overall when his physical ratings change: move the skill ratings to make up the difference
@@ -152,7 +159,7 @@ export function genAttrs(pos, ovr, opts = {}) {
   const pb = PHYS_BASE[pos] || PHYS_BASE.LB;
   void pb;
   // physical ratings come from real (or believable) combine numbers on one league-wide scale, never from the overall
-  const { ph: phys, full } = physFrom(pos, wt, ovr, cmb, ageY);
+  const { ph: phys, full } = physFrom(pos, wt, ovr, cmb, ageY, undefined, opts.eph);
   if (opts.out) opts.out.combine = full;
   for (const k of PHYS) a[k] = phys[k];
   a.sta = 70 + (ovr - 70) * 0.4 + gauss(0, 6) - Math.max(0, ageY - 31) * 2;

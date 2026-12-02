@@ -82,7 +82,7 @@ const SPECIAL = {
     G.L = L; saveId = id;
     setRngState(L.meta.rng);
     if (API.upgradeSave()) scheduleSave();
-    if ((L.meta.physV || 0) < 1) { const D = await loadData().catch(() => null); if (API.upgradePhysicals(D)) scheduleSave(); }
+    if ((L.meta.physV || 0) < 2) { const D = await loadData().catch(() => null); if (API.upgradePhysicals(D)) scheduleSave(); }
     return { ok: true, meta: L.meta };
   },
   async deleteSave({ id }) { await idb('saves', 'readwrite', (s) => s.delete(id)); await idb('index', 'readwrite', (s) => s.delete(id)); if (saveId === id) { saveId = null; G.L = null; } return { ok: true }; },
