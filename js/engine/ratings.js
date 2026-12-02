@@ -68,6 +68,67 @@ export function computeOvr(pos, a) {
   return clamp(Math.round(s), 25, 99);
 }
 
+// Real combine averages by position (fit on the league's real combine data): forty [mean, sd, avg weight, secs per lb],
+// and the other drills [mean, sd]. Players without real numbers (pro day only, undrafted, generated) get believable
+// times from these, so every physical rating sits on one league-wide scale: a 4.4 corner is faster than a 4.6
+// linebacker no matter what either player's overall is.
+const PHYS_NORMS = {
+  QB: { forty: [4.75, 0.15, 222, 0.001], vertical: [31.5, 2.8], cone: [7.05, 0.18], shuttle: [4.32, 0.14], bench: [17, 4], broad_jump: [113, 6] },
+  RB: { forty: [4.50, 0.095, 213, 0.0016], vertical: [35, 2.8], cone: [7.05, 0.18], shuttle: [4.3, 0.13], bench: [19, 4], broad_jump: [121, 5.5] },
+  FB: { forty: [4.76, 0.11, 249, 0.0036], vertical: [33, 3], cone: [7.2, 0.2], shuttle: [4.4, 0.14], bench: [24, 4], broad_jump: [115, 6] },
+  WR: { forty: [4.46, 0.095, 198, 0.0025], vertical: [35.5, 2.7], cone: [6.95, 0.17], shuttle: [4.24, 0.12], bench: [14, 3.8], broad_jump: [123, 5.5] },
+  TE: { forty: [4.67, 0.11, 250, 0.004], vertical: [33.5, 2.8], cone: [7.1, 0.19], shuttle: [4.35, 0.13], bench: [20, 4], broad_jump: [117, 6] },
+  OT: { forty: [5.12, 0.16, 319, 0.003], vertical: [28.5, 2.8], cone: [7.75, 0.24], shuttle: [4.73, 0.16], bench: [24, 4.5], broad_jump: [104, 5.5] },
+  OG: { forty: [5.15, 0.14, 316, 0.001], vertical: [28, 2.8], cone: [7.8, 0.24], shuttle: [4.75, 0.16], bench: [26, 4.5], broad_jump: [102, 5.5] },
+  C: { forty: [5.11, 0.14, 307, 0.0017], vertical: [28.5, 2.8], cone: [7.6, 0.22], shuttle: [4.6, 0.15], bench: [26, 4.5], broad_jump: [104, 5.5] },
+  EDGE: { forty: [4.71, 0.15, 265, 0.0057], vertical: [33.5, 3], cone: [7.2, 0.21], shuttle: [4.42, 0.15], bench: [24, 4.5], broad_jump: [118, 6] },
+  DT: { forty: [5.02, 0.16, 310, 0.0054], vertical: [29.5, 3], cone: [7.65, 0.24], shuttle: [4.65, 0.16], bench: [28, 5], broad_jump: [107, 6] },
+  LB: { forty: [4.60, 0.095, 238, 0.0014], vertical: [34.5, 2.8], cone: [7.05, 0.19], shuttle: [4.3, 0.13], bench: [22, 4], broad_jump: [119, 5.5] },
+  CB: { forty: [4.44, 0.078, 193, 0], vertical: [36.5, 2.6], cone: [6.92, 0.17], shuttle: [4.2, 0.12], bench: [14, 3.5], broad_jump: [124, 5.5] },
+  S: { forty: [4.51, 0.085, 204, 0], vertical: [36, 2.7], cone: [6.95, 0.17], shuttle: [4.22, 0.12], bench: [16, 4], broad_jump: [123, 5.5] },
+  K: { forty: [4.9, 0.12, 190, 0.003], vertical: [30, 3], cone: [7.3, 0.2], shuttle: [4.45, 0.15], bench: [12, 4], broad_jump: [108, 6] },
+  P: { forty: [4.85, 0.14, 213, 0.005], vertical: [30, 3], cone: [7.3, 0.2], shuttle: [4.45, 0.15], bench: [12, 4], broad_jump: [108, 6] },
+  LS: { forty: [4.95, 0.12, 240, 0.005], vertical: [29, 3], cone: [7.4, 0.22], shuttle: [4.5, 0.15], bench: [20, 4], broad_jump: [106, 6] },
+};
+const LOWER = { forty: 1, cone: 1, shuttle: 1 };
+// fill in any drill a player never ran: one athleticism level for the player, a little drill-to-drill variation,
+// heavier players run a bit slower, and better players lean slightly more athletic
+export function synthCombine(pos, wt, ovr, c = {}, athl = gauss(0, 1)) {
+  const N = PHYS_NORMS[pos] || PHYS_NORMS.LB;
+  const out = { ...(c || {}) };
+  for (const d of ['forty', 'vertical', 'broad_jump', 'cone', 'shuttle', 'bench']) {
+    if (out[d] != null) continue;
+    const [m, sd, wm, slope] = N[d];
+    const z = clamp(athl * 0.85 + gauss(0, 0.5) + ((ovr ?? 72) - 74) / 45, -2.6, 2.6);
+    let v = LOWER[d] ? m - z * sd : m + z * sd;
+    if (d === 'forty' && wt && wm) v += (wt - wm) * slope;
+    if (d === 'bench' && wt) v += (wt - (N.forty[2] || wt)) * 0.04;
+    out[d] = d === 'bench' || d === 'broad_jump' ? Math.round(v) : d === 'vertical' ? Math.round(v * 2) / 2 : Math.round(v * 100) / 100;
+  }
+  return out;
+}
+// age-related loss of athleticism since the player was timed (the drills are from his rookie year)
+const physAge = (k, ageY) => (ageY > 28 ? (ageY - 28) * (k === 'str' ? 0.3 : k === 'jmp' ? 0.7 : 0.9) : 0);
+export function physFrom(pos, wt, ovr, cmb, ageY, athl) {
+  const full = synthCombine(pos, wt, ovr, cmb, athl);
+  const ph = fromCombine(full, wt);
+  for (const k of PHYS) ph[k] = clamp(Math.round(ph[k] - physAge(k, ageY)), 15, 99);
+  return { ph, full };
+}
+// keep a player's overall when his physical ratings change: move the skill ratings to make up the difference
+export function reSolveSkills(pos, a, target) {
+  const w = OVR_W[pos]; if (!w) return;
+  const skillKeys = Object.keys(w).filter((k) => !PHYS.includes(k));
+  for (let it = 0; it < 6; it++) {
+    let s = 0; for (const k in w) s += w[k] * a[k];
+    const diff = target - s;
+    if (Math.abs(diff) < 0.3) break;
+    let ws = 0; for (const k of skillKeys) ws += w[k];
+    for (const k of skillKeys) a[k] = clamp(a[k] + diff / Math.max(ws, 0.2), 15, 99);
+  }
+  for (const k of skillKeys) a[k] = Math.round(a[k]);
+}
+
 function fromCombine(c, wt) {
   const out = {};
   if (c.forty) out.spd = interp([[4.22, 99], [4.3, 96], [4.4, 92], [4.5, 88], [4.6, 84], [4.7, 80], [4.85, 74], [5.0, 68], [5.2, 60], [5.4, 52], [5.6, 45]], c.forty);
@@ -89,15 +150,11 @@ export function genAttrs(pos, ovr, opts = {}) {
   const a = {};
   const lvl = ovr; // skill level center
   const pb = PHYS_BASE[pos] || PHYS_BASE.LB;
-  const phys = cmb ? fromCombine(cmb, wt) : {};
-  const athl = gauss(0, 1);
-  for (const k of PHYS) {
-    let v = phys[k];
-    if (v == null) v = pb[k] + (ovr - 75) * 0.25 + athl * 3.5 + gauss(0, 2.5);
-    // age decline of athleticism
-    if (ageY > 28) v -= (ageY - 28) * (k === 'str' ? 0.3 : 0.9);
-    a[k] = v;
-  }
+  void pb;
+  // physical ratings come from real (or believable) combine numbers on one league-wide scale, never from the overall
+  const { ph: phys, full } = physFrom(pos, wt, ovr, cmb, ageY);
+  if (opts.out) opts.out.combine = full;
+  for (const k of PHYS) a[k] = phys[k];
   a.sta = 70 + (ovr - 70) * 0.4 + gauss(0, 6) - Math.max(0, ageY - 31) * 2;
   a.inj = 82 + gauss(0, 8) - Math.max(0, ageY - 29) * 1.5;
   const w = OVR_W[pos];
@@ -115,8 +172,8 @@ export function genAttrs(pos, ovr, opts = {}) {
     for (const t of targets) a[t] += zz * 3.2 / targets.length;
   }
   if (pos === 'QB') a.awr += Math.min(6, Math.max(0, ageY - 24)) * 0.8;
-  // solve so that the position formula hits the target overall (only adjust skill attrs, not measurables)
-  const skillKeys = Object.keys(w).filter((k) => !PHYS.includes(k) || !phys[k]);
+  // solve so that the position formula hits the target overall (only the skill ratings move, never the measurables)
+  const skillKeys = Object.keys(w).filter((k) => !PHYS.includes(k));
   for (let it = 0; it < 4; it++) {
     for (const k of ATTRS) a[k] = clamp(a[k], 15, 99);
     let s = 0;

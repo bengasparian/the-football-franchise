@@ -10,7 +10,7 @@ import { PREP_FOCUS, PREP_INT, OFF_FOCUS, DEF_FOCUS, SPOT_MAX, prepActive, prepF
 import { G, age, capFor, clamp, setRngState, rngState, fmtMoney, isUser, news, transaction, minSalary, psSalary } from './core.js';
 import { POSITIONS, POS_NAMES, PHASE_LABEL, ROUND_LABEL, DEFAULT_SLIDERS, SLIDER_INFO, DEPTH_SLOTS } from './const.js';
 import { createLeague } from './league.js';
-import { ATTR_NAMES, ATTRS, OVR_W, potLabel, teamOvr, computeOvr, setOvr } from './ratings.js';
+import { ATTR_NAMES, ATTRS, OVR_W, potLabel, teamOvr, computeOvr, setOvr, physFrom, reSolveSkills, PHYS } from './ratings.js';
 import { personalityLabels } from './personality.js';
 import { marketValue, playerAsk, negotiate, signContract, teamCap, capSeason, futureCommitments, deadMoneyIfCut, releasePlayer, restructurePreview,
   restructure, applyTag, tagValues, exerciseOption, fifthYearOptionValue, capHit, psDeal, minDeal, idealYears, negotiationOptions, makeContract, setCapAll, upgradeVoidYears, contractPreview } from './contracts.js';
@@ -1103,6 +1103,26 @@ export function editPlayer({ pid, ch = {} }, ctx) {
 }
 
 // one-time fixes for saves made with older versions (returns true if anything changed)
+// Saves made before physical ratings were on one league-wide scale: re-rate speed, acceleration, agility, strength and
+// jumping from each player's real combine numbers (or believable ones), keeping every player's overall the same.
+export function upgradePhysicals(data) {
+  const Lg = L();
+  if (!Lg || (Lg.meta.physV || 0) >= 1) return false;
+  const real = new Map((data?.players || []).map((d) => [d.id, d]));
+  let n = 0;
+  for (const p of Object.values(Lg.players)) {
+    if (!p.r?.a || p.retired) continue;
+    const d = real.get(p.pid);
+    const before = computeOvr(p.pos, p.r.a);
+    const ageY = p.status === 'PROSPECT' ? 22 : age(p);
+    const { ph } = physFrom(p.pos, p.wt || d?.wt, p.r.ovr, d?.cmb || p.combine || null, ageY);
+    for (const k of PHYS) p.r.a[k] = ph[k];
+    reSolveSkills(p.pos, p.r.a, before);
+    n++;
+  }
+  Lg.meta.physV = 1;
+  return n > 0;
+}
 export function upgradeSave() { const a = upgradeCombines(); const b = upgradeVoidYears(); return a || b; }
 
 // ------------------------------------------------------------------ weekly prep (like Madden weekly training)

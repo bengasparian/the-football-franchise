@@ -34,8 +34,11 @@ export function genDraftClass(s, n = 430) {
       stats: {}, log: [], awards: [], injHist: [], morale: 70, draftClass: s,
     };
     const disp = clamp(tal + gauss(0, 1.5), 30, 90);
-    const attrs = genAttrs(ps, disp, { ageY: a, noise: 4 });
+    const gen = {};
+    const attrs = genAttrs(ps, disp, { ageY: a, noise: 4, wt, out: gen });
     p.r = { ovr: computeOvr(ps, attrs), a: attrs, tal: clamp(tal, 30, 90), hist: [] };
+    // his combine is what his physical ratings came from (some drills skipped, as at the real combine)
+    p.combine = Object.fromEntries(Object.entries(gen.combine || {}).filter(([d]) => !(rnd() < (SKIP[d === 'broad_jump' ? 'broad' : d] ?? 0.2)) && !(d === 'bench' && ps === 'QB')));
     p.pers = genPersonality(p, { age: a });
     // what the league sees vs. what's really there: most prospects are about who they look like, but some
     // highly-rated players never pan out (busts) and some late picks have far more in the tank (gems)
@@ -62,14 +65,15 @@ export function genDraftClass(s, n = 430) {
     if (g) {
       g.gen = true; g.dev = 'Elite'; g.lon = Math.max(g.lon, 80);
       g.r.tal = clamp(84 + rnd() * 4, 84, 90); g.r.pot = clamp(97 + rnd() * 2, 97, 99); g.r.potEst = g.r.pot - rnd();
-      const attrs = genAttrs(g.pos, g.r.tal, { ageY: age(g, s), noise: 3 });
+      const gen = {};
+      const attrs = genAttrs(g.pos, g.r.tal, { ageY: age(g, s), noise: 3, wt: g.wt, out: gen });
+      g.combine = gen.combine;
       g.r.a = attrs; g.r.ovr = computeOvr(g.pos, attrs); g.r.ovrStart = g.r.ovr;
       g.pers.work = Math.max(g.pers.work, 0.75);
       g.scout.grade = 99;
     }
   }
   for (const p of out) p.col = collegeStats(p, s);
-  assignCombine(out);
   // consensus board ranking
   out.sort((a, b) => b.scout.grade - a.scout.grade);
   out.forEach((p, i) => { p.scout.rank = i + 1; });

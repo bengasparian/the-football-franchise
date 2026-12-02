@@ -176,6 +176,7 @@ export function createLeague(data, opts) {
   captureRefDist();
   refreshTeamRef(1); // fixes the league reference that team overalls are spread around
   L.meta.combineV = 2;
+  L.meta.physV = 1;
   L.realLastSB = REAL_HISTORY.sb.find((x) => x.s === L.meta.season - 1) || null; // last real Super Bowl, for storylines
   if (!L.fantasy) for (const ut of L.meta.userTids) generateStories(ut); // each new league starts with its own storylines
   for (const ut of L.meta.userTids) { setOwnerGoals(L.teams[ut]); if (L.teams[ut].scoutPts == null) L.teams[ut].scoutPts = 60; }
