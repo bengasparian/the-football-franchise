@@ -22,7 +22,16 @@ for t in teams:
     items = d["pageProps"]["ratingsEntries"]["items"]
     for p in items:
         out["iteration"] = (p.get("iteration") or {}).get("label")
-        out["players"].append({"fn": p["firstName"], "ln": p["lastName"], "team": t["label"], "pos": p["position"]["id"], "ovr": p["overallRating"], "bd": p.get("birthdate", "")[:10], "jn": p.get("jerseyNum")})
+        row = {"fn": p["firstName"], "ln": p["lastName"], "team": t["label"], "pos": p["position"]["id"], "ovr": p["overallRating"], "bd": p.get("birthdate", "")[:10], "jn": p.get("jerseyNum")}
+        # physical ratings (speed etc.): used only for players without real combine numbers
+        st = p.get("stats") or {}
+        if not out.get("_keys"):
+            out["_keys"] = sorted(st.keys())[:80]; print("stat keys:", out["_keys"], flush=True)
+        for k, short in (("speed", "spd"), ("acceleration", "acc"), ("agility", "agi"), ("strength", "str"), ("jumping", "jmp")):
+            v = st.get(k)
+            if isinstance(v, dict): v = v.get("value")
+            if isinstance(v, (int, float)): row[short] = int(v)
+        out["players"].append(row)
     print(t["label"], len(items), flush=True)
     time.sleep(0.5)
 json.dump(out, open(sys.argv[1] if len(sys.argv) > 1 else "ea_ratings.json", "w"))
